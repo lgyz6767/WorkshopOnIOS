@@ -16,13 +16,13 @@ struct RemoteImage: View {
                     default:
                         Image(systemName: "photo")
                             .font(.system(size: 22))
-                            .foregroundColor(Theme.subtle)
+                            .foregroundColor(Color.gray)
                     }
                 }
             } else {
                 Image(systemName: "photo")
                     .font(.system(size: 22))
-                    .foregroundColor(Theme.subtle)
+                    .foregroundColor(Color.gray)
             }
         }
         .frame(height: height)

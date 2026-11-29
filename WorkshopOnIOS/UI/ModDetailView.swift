@@ -2,6 +2,8 @@ import SwiftUI
 
 struct ModDetailView: View {
     @EnvironmentObject var app: AppState
+    @Environment(\.colorScheme) private var colorScheme
+
     let game: GameEntry
     let summary: PublishedFileDetails
 
@@ -15,6 +17,8 @@ struct ModDetailView: View {
         _details = State(initialValue: summary)
     }
 
+    private var p: Palette { Palette(colorScheme) }
+
     private var record: DownloadRecord? {
         app.downloads.first {
             $0.publishedFileId == details.publishedFileId && $0.appId == game.appId
@@ -23,113 +27,121 @@ struct ModDetailView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                RemoteImage(url: .steamPreview(path: details.previewUrl), height: 200)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(details.title.isEmpty ? "#\(details.publishedFileId)" : details.title)
-                        .font(.title3.weight(.semibold))
-                    Text("AppID \(String(game.appId)) · 条目 \(String(details.publishedFileId))")
-                        .font(.caption)
-                        .foregroundColor(Theme.subtle)
-                }
-
-                HStack(spacing: 10) {
-                    StatBox(title: "大小", value: ByteText.format(details.fileSize))
-                    StatBox(title: "订阅", value: "\(details.subscriptions)")
-                    StatBox(title: "浏览", value: "\(details.views)")
-                }
-
+            VStack(alignment: .leading, spacing: 16) {
+                summaryCard
                 if let errorText {
-                    Text(errorText)
-                        .font(.footnote)
-                        .foregroundColor(.red)
+                    MessageBanner(p: p, text: errorText, error: true)
                 }
-
-                downloadSection
-
+                actionSection
                 if !details.description.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("说明").font(.headline)
-                        Text(clean(details.description))
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
-                    }
-                    .card()
+                    descriptionCard
                 }
             }
-            .padding(16)
+            .padding(.horizontal, 16)
+            .padding(.top, 84)
+            .padding(.bottom, 100)
         }
-        .navigationBarTitleDisplayMode(.inline)
         .task { await refresh() }
     }
 
+    private var title: String {
+        details.title.isEmpty ? "#\(details.publishedFileId)" : details.title
+    }
+
+    private var summaryCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title)
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundColor(p.onSurface)
+                .lineLimit(3)
+
+            Text(game.name)
+                .font(.system(size: 14))
+                .foregroundColor(p.onSurfaceVariant)
+
+            HStack(spacing: 8) {
+                MetricPill(p, text: "\(game.appId)", icon: "square.grid.2x2")
+                MetricPill(p, text: "\(details.publishedFileId)", icon: "shippingbox")
+            }
+            HStack(spacing: 8) {
+                MetricPill(p, text: ByteText.format(details.fileSize), icon: "internaldrive")
+                MetricPill(p, text: "订阅 \(details.subscriptions)", icon: "arrow.down")
+                MetricPill(p, text: "浏览 \(details.views)", icon: "eye")
+            }
+
+            RemoteImage(url: .steamPreview(path: details.previewUrl), height: 200)
+                .clipShape(RoundedRectangle(cornerRadius: Metric.medium, style: .continuous))
+        }
+        .panel(p)
+    }
+
     @ViewBuilder
-    private var downloadSection: some View {
+    private var actionSection: some View {
         if let record, record.isActive {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text(record.stateText).font(.subheadline.weight(.medium))
+                    Text(record.stateText)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(p.onSurface)
                     Spacer()
-                    Text("\(record.fractionText) · \(ByteText.format(record.writtenBytes))/\(ByteText.format(record.totalBytes))")
-                        .font(.caption)
-                        .foregroundColor(Theme.subtle)
+                    Text("\(record.fractionText)")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(p.primary)
                 }
                 ProgressView(value: record.fraction)
+                    .tint(p.primary)
                 HStack {
+                    Text("\(ByteText.format(record.writtenBytes)) / \(ByteText.format(record.totalBytes))")
+                    Spacer()
                     Text("\(record.completedChunks)/\(record.totalChunks) 区块")
-                        .font(.caption)
-                        .foregroundColor(Theme.subtle)
-                    Spacer()
-                    Button("取消", role: .destructive) {
-                        app.cancelDownload(record)
-                    }
-                    .font(.footnote)
+                }
+                .font(.system(size: 12))
+                .foregroundColor(p.onSurfaceVariant)
+
+                SecondaryButton(p, title: "取消下载", icon: "xmark") {
+                    app.cancelDownload(record)
                 }
             }
-            .card()
+            .panel(p)
         } else if let record, record.isFinished {
-            HStack {
-                Image(systemName: "checkmark.circle.fill").foregroundColor(.green)
-                Text("已下载到 \(record.title)").font(.subheadline)
-                Spacer()
-            }
-            .card()
-            HStack {
-                Button("重新下载") { start() }
-                    .buttonStyle(.bordered)
-                NavigationLink("查看文件") {
-                    DownloadDetailView(record: record)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.circle.fill").foregroundColor(p.tertiary)
+                    Text("已下载到本机")
+                        .font(.system(size: 14))
+                        .foregroundColor(p.onSurface)
                 }
-                .buttonStyle(.bordered)
+                PrimaryButton(p, title: "下载到本机", icon: "arrow.down") { start() }
+                SecondaryButton(p, title: "重新下载", icon: "arrow.clockwise") { start() }
             }
+            .panel(p)
         } else {
-            Button {
+            PrimaryButton(p, title: resolving ? "准备下载…" : "下载到本机", icon: "arrow.down") {
                 start()
-            } label: {
-                HStack {
-                    Spacer()
-                    if resolving { ProgressView().padding(.trailing, 6) }
-                    Text(resolving ? "准备下载…" : "下载到本机")
-                        .font(.subheadline.weight(.semibold))
-                    Spacer()
-                }
-                .padding(.vertical, 12)
-                .background(Theme.accent)
-                .foregroundColor(.white)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             .disabled(resolving)
         }
     }
 
+    private var descriptionCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("简介")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(p.onSurface)
+            Text(plain(details.description))
+                .font(.system(size: 14))
+                .foregroundColor(p.onSurfaceVariant)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .panel(p)
+    }
+
     private func start() {
         resolving = true
         errorText = nil
-        let fallback = game.appId
         do {
-            let item = try PublishedFileResolver.resolvedItem(from: details, fallbackAppId: fallback)
+            let item = try PublishedFileResolver.resolvedItem(from: details, fallbackAppId: game.appId)
             app.startDownload(
                 appId: game.appId,
                 publishedFileId: details.publishedFileId,
@@ -161,33 +173,14 @@ struct ModDetailView: View {
         return error.localizedDescription
     }
 
-    private func clean(_ text: String) -> String {
+    private func plain(_ text: String) -> String {
         var value = text
-        value = value.replacingOccurrences(of: "[b]", with: "")
-        value = value.replacingOccurrences(of: "[/b]", with: "")
-        value = value.replacingOccurrences(of: "[i]", with: "")
-        value = value.replacingOccurrences(of: "[/i]", with: "")
-        value = value.replacingOccurrences(of: "[url]", with: "")
-        value = value.replacingOccurrences(of: "[/url]", with: "")
+        for tag in ["[b]", "[/b]", "[i]", "[/i]", "[url]", "[/url]", "[h1]", "[/h1]", "[list]", "[/list]", "[*]"] {
+            value = value.replacingOccurrences(of: tag, with: "")
+        }
         if let range = value.range(of: "[img]") {
             value = String(value[value.startIndex ..< range.lowerBound])
         }
         return value.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-}
-
-struct StatBox: View {
-    let title: String
-    let value: String
-
-    var body: some View {
-        VStack(spacing: 4) {
-            Text(value).font(.subheadline.weight(.semibold))
-            Text(title).font(.caption2).foregroundColor(Theme.subtle)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 10)
-        .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }

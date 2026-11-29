@@ -104,6 +104,12 @@ SwiftUI 界面层在无 Xcode 的 Linux 环境无法编译验证，若首次编�
 
 安装方式（越狱机）：AppSync Unified 直接装 ipa；或 TrollStore；或 `ldid -S` 伪签名后丢进 `/Applications`。
 
+## 液态玻璃与图标
+
+- `UI/Glass.swift`：应用内玻璃表面，`CABackdropLayer` + 私有 `gaussianBlur` 滤镜 + 镜面高光 + 1px 边缘；取不到私有类时自动降级为 `UIBlurEffect(.systemUltraThinMaterial)`，并叠加半透明底色保证可读性。卡片样式由 `CardBackground` 统一走这套。
+- 视觉参考 [winaviation-tweaks/liquidass](https://github.com/winaviation-tweaks/liquidass)（CC BY-NC 4.0，非商业使用，已注明）。该 tweak 是注入 SpringBoard/BackBoardd 的系统插件，无法整包内置，这里只复刻其渲染要素。
+- 图标：`WorkshopOnIOS/Resources/Assets.xcassets/AppIcon.appiconset`，1024 单尺寸，已由 CI 编译进 `Assets.car`。
+
 ## 出 IPA
 
 本机（macOS）一条命令：

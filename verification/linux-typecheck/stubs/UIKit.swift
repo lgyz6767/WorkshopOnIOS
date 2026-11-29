@@ -14,8 +14,65 @@ public struct UITextContentType: Hashable {
     public init() {}
 }
 
+public class CALayer {
+    public init() {}
+    public var masksToBounds: Bool = false
+    public var cornerRadius: CGFloat = 0
+    public var cornerCurve: String = ""
+    public var filters: [Any]? 
+    public var sublayers: [CALayer] = []
+    public func addSublayer(_ layer: CALayer) {}
+    public func setValue(_ value: Any?, forKey key: String) {}
+    public func responds(to selector: Any) -> Bool { false }
+    public func isKind(of cls: AnyClass) -> Bool { false }
+}
+
+public class CAGradientLayer: CALayer {
+    public var colors: [Any]?
+    public var startPoint: CGPoint = .zero
+    public var endPoint: CGPoint = .zero
+    public var mask: CALayer?
+    public var frame: CGRect = .zero
+}
+
+public class CAShapeLayer: CALayer {
+    public var path: CGPath?
+    public var fillColor: CGColor?
+    public var strokeColor: CGColor?
+    public var lineWidth: CGFloat = 0
+    public var frame: CGRect = .zero
+}
+
+public class CAFilter: NSObject {
+    public static func filterWithName(_ name: String) -> CAFilter? { nil }
+    public func setValue(_ value: Any?, forKey key: String) {}
+    public func responds(to selector: Any) -> Bool { false }
+}
+
+public class UIVisualEffect {
+    public init() {}
+}
+
+public class UIBlurEffect: UIVisualEffect {
+    public init(style: Int) { super.init() }
+    public static let systemUltraThinMaterial = 7
+}
+
+public class UIVisualEffectView: UIView {
+    public init(effect: UIVisualEffect?) { super.init() }
+}
+
+public class UIBezierPath {
+    public init(roundedRect rect: CGRect, cornerRadius: CGFloat) {}
+    public var cgPath: CGPath { CGPath() }
+}
+
 public class UIColor {
     public init() {}
+    public convenience init(_ color: Any) { self.init() }
+    public convenience init(white: CGFloat, alpha: CGFloat) { self.init() }
+    public func withAlphaComponent(_ alpha: CGFloat) -> UIColor { self }
+    public var cgColor: CGColor { CGColor() }
     public static let secondarySystemBackground = UIColor()
     public static let systemBackground = UIColor()
     public static let tertiarySystemBackground = UIColor()
@@ -41,8 +98,33 @@ public class UIViewController {
     public func dismiss(animated: Bool, completion: (() -> Void)? = nil) {}
 }
 
+public struct UIViewAutoresizing: OptionSet {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+    public static let flexibleWidth = UIViewAutoresizing(rawValue: 2)
+    public static let flexibleHeight = UIViewAutoresizing(rawValue: 16)
+}
+
+public class CGColor {
+    public init() {}
+}
+
+public class CGPath {
+    public init() {}
+}
+
 public class UIView {
     public init() {}
+    public class var layerClass: AnyClass { UIView.self }
+    public var layer: CALayer = CALayer()
+    public var backgroundColor: UIColor?
+    public var isUserInteractionEnabled: Bool = true
+    public var autoresizingMask: UIViewAutoresizing = []
+    public var bounds: CGRect = .zero
+    public var frame: CGRect = .zero
+    public func addSubview(_ view: UIView) {}
+    public func setNeedsLayout() {}
+    public func layoutSubviews() {}
 }
 
 public class UIActivityViewController: UIViewController {

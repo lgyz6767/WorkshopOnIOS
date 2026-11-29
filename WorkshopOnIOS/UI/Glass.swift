@@ -3,25 +3,31 @@ import UIKit
 
 /// 应用内的“液态玻璃”表面。
 ///
-/// 参考 winaviation-tweaks/liquidass 的实现思路（CC BY-NC 4.0）：
+/// 参考 winaviation-tweaks/liquidass 的渲染思路（CC BY-NC 4.0）：
 /// backdrop 层 + gaussianBlur 滤镜 + 镜面高光 + 1px 边缘。
-/// 该 tweak 本身是注入 SpringBoard/BackBoardd 的系统插件，无法作为库内置；
-/// 这里只复刻其视觉要素，并在私有类不可用时回退到系统模糊，保证任何设备上都可读。
+/// Android 端原版由 com.kyant.backdrop 实现 backdrop blur / lens，iOS 沙盒里没有等价公共 API，
+/// 因此这里用 CABackdropLayer + CAFilter 复刻，并在私有类不可用时回退系统模糊，保证可读。
 final class GlassBackdropView: UIView {
     private let sheen = CAGradientLayer()
     private let edge = CAShapeLayer()
     private let tint = CALayer()
     private var fallbackBlur: UIVisualEffectView?
     private var glassCornerRadius: CGFloat
+    private var glassTint: UIColor
+    private var tintAlpha: CGFloat
 
-    init(cornerRadius: CGFloat) {
+    init(cornerRadius: CGFloat, tint: UIColor, tintAlpha: CGFloat) {
         self.glassCornerRadius = cornerRadius
+        self.glassTint = tint
+        self.tintAlpha = tintAlpha
         super.init(frame: .zero)
         setup()
     }
 
     required init?(coder: NSCoder) {
-        self.glassCornerRadius = 18
+        self.glassCornerRadius = 24
+        self.glassTint = .white
+        self.tintAlpha = 0.22
         super.init(coder: coder)
         setup()
     }
@@ -38,6 +44,12 @@ final class GlassBackdropView: UIView {
         }
     }
 
+    func apply(tint: UIColor, alpha: CGFloat) {
+        glassTint = tint
+        tintAlpha = alpha
+        tint.backgroundColor = tint.withAlphaComponent(alpha).cgColor
+    }
+
     private func setup() {
         isUserInteractionEnabled = false
         backgroundColor = .clear
@@ -45,20 +57,20 @@ final class GlassBackdropView: UIView {
 
         configurePrivateBackdrop()
 
-        tint.backgroundColor = UIColor.systemBackground.withAlphaComponent(0.34).cgColor
+        tint.backgroundColor = glassTint.withAlphaComponent(tintAlpha).cgColor
         layer.addSublayer(tint)
 
         sheen.colors = [
-            UIColor.white.withAlphaComponent(0.30).cgColor,
-            UIColor.white.withAlphaComponent(0.05).cgColor,
-            UIColor.white.withAlphaComponent(0.12).cgColor,
+            UIColor.white.withAlphaComponent(0.28).cgColor,
+            UIColor.white.withAlphaComponent(0.04).cgColor,
+            UIColor.white.withAlphaComponent(0.10).cgColor,
         ]
         sheen.startPoint = CGPoint(x: 0, y: 0)
         sheen.endPoint = CGPoint(x: 1, y: 1)
         layer.addSublayer(sheen)
 
         edge.fillColor = UIColor.clear.cgColor
-        edge.strokeColor = UIColor.white.withAlphaComponent(0.24).cgColor
+        edge.strokeColor = UIColor.white.withAlphaComponent(0.20).cgColor
         edge.lineWidth = 1
         layer.addSublayer(edge)
 
@@ -72,7 +84,7 @@ final class GlassBackdropView: UIView {
               layer.isKind(of: backdropClass) else { return }
 
         if layer.responds(to: NSSelectorFromString("setGroupName:")) {
-            layer.setValue("dylv.liquidglass.app", forKey: "groupName")
+            layer.setValue("top.apricityx.workshop.app", forKey: "groupName")
         }
 
         guard let filterClass = NSClassFromString("CAFilter"),
@@ -115,20 +127,23 @@ final class GlassBackdropView: UIView {
 
 struct GlassBackdrop: UIViewRepresentable {
     var cornerRadius: CGFloat
+    var tint: Color = .white
+    var tintAlpha: CGFloat = 0.22
 
     func makeUIView(context: Context) -> GlassBackdropView {
-        GlassBackdropView(cornerRadius: cornerRadius)
+        GlassBackdropView(cornerRadius: cornerRadius, tint: UIColor(tint), tintAlpha: tintAlpha)
     }
 
     func updateUIView(_ uiView: GlassBackdropView, context: Context) {
         uiView.cornerRadius = cornerRadius
+        uiView.apply(tint: UIColor(tint), alpha: tintAlpha)
     }
 }
 
 extension View {
     /// 液态玻璃背景（带圆角裁剪）。
-    func glassBackground(cornerRadius: CGFloat = 18) -> some View {
-        background(GlassBackdrop(cornerRadius: cornerRadius))
+    func glassBackground(cornerRadius: CGFloat = 18, tint: Color = .white, tintAlpha: CGFloat = 0.22) -> some View {
+        background(GlassBackdrop(cornerRadius: cornerRadius, tint: tint, tintAlpha: tintAlpha))
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     }
 }

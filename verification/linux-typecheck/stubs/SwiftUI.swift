@@ -140,11 +140,20 @@ public struct LinearGradient: View {
     public init(colors: [Color], startPoint: UnitPoint = .top, endPoint: UnitPoint = .bottom) {}
 }
 
+public struct RadialGradient: View {
+    public typealias Body = Never
+    public var body: Never { fatalError() }
+    public init(gradient: Gradient, center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat) {}
+    public init(colors: [Color], center: UnitPoint = .center, startRadius: CGFloat = 0, endRadius: CGFloat) {}
+}
+
 public struct Gradient {
     public init(colors: [Color]) {}
 }
 
 public struct UnitPoint {
+    public static let topLeading = UnitPoint()
+    public static let bottomTrailing = UnitPoint()
     public static let top = UnitPoint()
     public static let bottom = UnitPoint()
     public static let center = UnitPoint()
@@ -492,6 +501,7 @@ public struct Alignment {
     public static let top = Alignment()
     public static let bottom = Alignment()
     public static let topLeading = Alignment()
+    public static let topTrailing = Alignment()
 }
 
 public struct Edge: OptionSet, Hashable {
@@ -539,6 +549,15 @@ public struct Font {
 
 public struct FontWeight { public static let bold = FontWeight() }
 
+public struct Animation {
+    public static let easeOut = Animation()
+    public static let easeInOut = Animation()
+    public static let linear = Animation()
+    public static func easeOut(duration: Double) -> Animation { Animation() }
+}
+
+public func withAnimation<Result>(_ animation: Animation? = nil, _ body: () throws -> Result) rethrows -> Result { try body() }
+
 // MARK: - Modifiers
 
 extension View {
@@ -570,6 +589,9 @@ extension View {
     public func lineLimit(_ r: ClosedRange<Int>) -> Self { self }
     public func multilineTextAlignment(_ a: TextAlignment) -> Self { self }
     public func fixedSize(horizontal: Bool = false, vertical: Bool = false) -> Self { self }
+    public func position(x: CGFloat = 0, y: CGFloat = 0) -> Self { self }
+    public func position(_ p: CGPoint) -> Self { self }
+    public func blur(radius: CGFloat, opaque: Bool = false) -> Self { self }
     public func layoutPriority(_ v: Double) -> Self { self }
     public func ignoresSafeArea(_ edges: Edge = .all) -> Self { self }
     public func disabled(_ v: Bool) -> Self { self }
@@ -647,7 +669,10 @@ public struct PlainListStyle { public static let plain = PlainListStyle() }
 public struct InsetGroupedListStyle { public static let insetGrouped = InsetGroupedListStyle() }
 
 public struct BorderedButtonStyle { public static let bordered = BorderedButtonStyle(); public static let borderedProminent = BorderedButtonStyle() }
-public struct PlainButtonStyle { public static let plain = PlainButtonStyle() }
+public struct PlainButtonStyle {
+    public init() {}
+    public static let plain = PlainButtonStyle()
+}
 
 public struct StackNavigationViewStyle { public static let stack = StackNavigationViewStyle() }
 

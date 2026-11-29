@@ -2,171 +2,155 @@ import SwiftUI
 
 struct DownloadsView: View {
     @EnvironmentObject var app: AppState
+    @Environment(\.colorScheme) private var colorScheme
+
+    let onOpen: (DownloadRecord) -> Void
+
+    private var p: Palette { Palette(colorScheme) }
 
     private var active: [DownloadRecord] { app.downloads.filter(\.isActive) }
     private var finished: [DownloadRecord] {
-        app.downloads.filter { !$0.isActive }
-            .sorted { $0.updatedAt > $1.updatedAt }
+        app.downloads.filter { !$0.isActive }.sorted { $0.updatedAt > $1.updatedAt }
     }
 
     var body: some View {
-        NavigationView {
-            Group {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 16) {
                 if app.downloads.isEmpty {
-                    EmptyHint(
-                        icon: "arrow.down.circle",
+                    CenteredPanel(
+                        p: p,
                         title: "没有下载任务",
                         message: "在游戏库里挑一个模组，点开详情页就能下载到本机。"
                     )
+                    .padding(.top, 24)
                 } else {
-                    List {
-                        if !active.isEmpty {
-                            Section(header: Text("进行中")) {
-                                ForEach(active) { record in
-                                    NavigationLink(destination: DownloadDetailView(record: record)) {
-                                        DownloadRow(record: record)
-                                    }
-                                    .swipeActions {
-                                        Button(role: .destructive) {
-                                            app.cancelDownload(record)
-                                        } label: {
-                                            Label("取消", systemImage: "xmark")
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        Section(header: Text("历史")) {
-                            ForEach(finished) { record in
-                                NavigationLink(destination: DownloadDetailView(record: record)) {
-                                    DownloadRow(record: record)
-                                }
-                                .swipeActions {
-                                    Button(role: .destructive) {
-                                        app.removeDownload(record, deleteFiles: false)
-                                    } label: {
-                                        Label("移除", systemImage: "trash")
-                                    }
-                                }
-                            }
+                    HStack(spacing: 8) {
+                        MetricPill(p, text: "运行中 \(active.count)", icon: "arrow.down.circle")
+                        MetricPill(p, text: "历史 \(finished.count)", icon: "clock")
+                    }
+                    .padding(.horizontal, 4)
+
+                    if !active.isEmpty {
+                        SectionHeading(p, title: "进行中", subtitle: "下拉列表会实时更新进度。")
+                            .padding(.horizontal, 4)
+                        ForEach(active) { record in
+                            DownloadTaskCard(p: p, record: record, onOpen: { onOpen(record) }, onCancel: {
+                                app.cancelDownload(record)
+                            })
                         }
                     }
-                    .listStyle(.insetGrouped)
+
+                    if !finished.isEmpty {
+                        SectionHeading(p, title: "历史下载", subtitle: "点开可以查看文件、重新下载或删除。")
+                            .padding(.horizontal, 4)
+                        ForEach(finished) { record in
+                            DownloadTaskCard(p: p, record: record, onOpen: { onOpen(record) }, onCancel: {
+                                app.removeDownload(record, deleteFiles: false)
+                            })
+                        }
+                    }
                 }
             }
-            .navigationTitle("下载")
+            .padding(.horizontal, 16)
+            .padding(.top, 84)
+            .padding(.bottom, 100)
         }
-        .navigationViewStyle(.stack)
     }
 }
 
-struct DownloadRow: View {
+private struct DownloadTaskCard: View {
+    let p: Palette
     let record: DownloadRecord
+    let onOpen: () -> Void
+    let onCancel: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(record.title.isEmpty ? "#\(record.publishedFileId)" : record.title)
-                    .font(.subheadline.weight(.medium))
-                    .lineLimit(1)
-                Spacer()
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(record.title.isEmpty ? "#\(record.publishedFileId)" : record.title)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(p.onSurface)
+                        .lineLimit(2)
+                    Text(record.gameName)
+                        .font(.system(size: 12))
+                        .foregroundColor(p.onSurfaceVariant)
+                }
+                Spacer(minLength: 8)
                 Text(record.stateText)
-                    .font(.caption)
-                    .foregroundColor(record.state == "failed" ? .red : Theme.subtle)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(record.state == "failed" ? p.error : p.primary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(p.pillFill)
+                    .clipShape(Capsule())
             }
+
             if record.isActive {
-                ProgressView(value: record.fraction)
+                ProgressView(value: record.fraction).tint(p.primary)
                 HStack {
                     Text("\(record.fractionText) · \(ByteText.format(record.writtenBytes))")
                     Spacer()
-                    Text(record.gameName)
+                    Text("\(record.completedChunks)/\(record.totalChunks) 区块")
                 }
-                .font(.caption2)
-                .foregroundColor(Theme.subtle)
+                .font(.system(size: 12))
+                .foregroundColor(p.onSurfaceVariant)
             } else {
-                HStack {
-                    Text(ByteText.format(record.totalBytes > 0 ? record.totalBytes : record.writtenBytes))
-                    Spacer()
-                    Text(record.gameName)
+                HStack(spacing: 8) {
+                    MetricPill(p, text: ByteText.format(record.totalBytes > 0 ? record.totalBytes : record.writtenBytes), icon: "internaldrive")
+                    MetricPill(p, text: timeText(record.updatedAt), icon: "clock")
                 }
-                .font(.caption)
-                .foregroundColor(Theme.subtle)
             }
+
             if let error = record.errorMessage, record.state == "failed" {
-                Text(error).font(.caption2).foregroundColor(.red).lineLimit(2)
+                Text(error)
+                    .font(.system(size: 12))
+                    .foregroundColor(p.error)
+                    .lineLimit(2)
+            }
+
+            HStack(spacing: 10) {
+                SecondaryButton(p, title: record.isActive ? "取消下载" : "查看详情", icon: record.isActive ? "xmark" : "doc.text") {
+                    if record.isActive { onCancel() } else { onOpen() }
+                }
+                if !record.isActive {
+                    SecondaryButton(p, title: "删除", icon: "trash") { onCancel() }
+                }
             }
         }
-        .padding(.vertical, 2)
+        .panel(p)
+    }
+
+    private func timeText(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MM-dd HH:mm"
+        return formatter.string(from: date)
     }
 }
 
 struct DownloadDetailView: View {
     @EnvironmentObject var app: AppState
+    @Environment(\.colorScheme) private var colorScheme
+
     let record: DownloadRecord
 
     @State private var files: [(name: String, size: Int64)] = []
     @State private var showShare = false
     @State private var showDeleteConfirm = false
 
+    private var p: Palette { Palette(colorScheme) }
+
     var body: some View {
-        List {
-            Section {
-                InfoRow(title: "状态", value: record.stateText)
-                InfoRow(title: "游戏", value: record.gameName)
-                InfoRow(title: "条目", value: String(record.publishedFileId))
-                InfoRow(title: "大小", value: ByteText.format(record.totalBytes > 0 ? record.totalBytes : record.writtenBytes))
-                InfoRow(title: "区块", value: "\(record.completedChunks)/\(record.totalChunks)")
-                if record.isActive {
-                    ProgressView(value: record.fraction)
-                }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                summaryCard
+                filesCard
+                actionsCard
             }
-
-            Section(header: Text("文件")) {
-                if files.isEmpty {
-                    Text("目录为空").font(.footnote).foregroundColor(Theme.subtle)
-                } else {
-                    ForEach(files, id: \.name) { file in
-                        HStack {
-                            Text(file.name).font(.subheadline)
-                            Spacer()
-                            Text(ByteText.format(file.size))
-                                .font(.caption)
-                                .foregroundColor(Theme.subtle)
-                        }
-                    }
-                }
-            }
-
-            Section {
-                Button {
-                    showShare = true
-                } label: {
-                    Label("用其他 App 打开文件夹", systemImage: "square.and.arrow.up")
-                }
-                .disabled(files.isEmpty)
-
-                if record.isActive {
-                    Button(role: .destructive) {
-                        app.cancelDownload(record)
-                    } label: {
-                        Label("取消下载", systemImage: "xmark.circle")
-                    }
-                } else {
-                    Button {
-                        app.retryDownload(record)
-                    } label: {
-                        Label("重新下载", systemImage: "arrow.clockwise")
-                    }
-                    Button(role: .destructive) {
-                        showDeleteConfirm = true
-                    } label: {
-                        Label("删除文件与记录", systemImage: "trash")
-                    }
-                }
-            }
+            .padding(.horizontal, 16)
+            .padding(.top, 84)
+            .padding(.bottom, 100)
         }
-        .navigationTitle("下载详情")
-        .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: reload)
         .sheet(isPresented: $showShare) {
             ShareSheet(items: [URL(fileURLWithPath: record.directoryPath)])
@@ -181,6 +165,80 @@ struct DownloadDetailView: View {
                 secondaryButton: .cancel(Text("取消"))
             )
         }
+    }
+
+    private var summaryCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(record.title.isEmpty ? "#\(record.publishedFileId)" : record.title)
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundColor(p.onSurface)
+            Text(record.gameName)
+                .font(.system(size: 14))
+                .foregroundColor(p.onSurfaceVariant)
+            HStack(spacing: 8) {
+                MetricPill(p, text: "\(record.appId)", icon: "square.grid.2x2")
+                MetricPill(p, text: "\(record.publishedFileId)", icon: "shippingbox")
+            }
+            HStack(spacing: 8) {
+                MetricPill(p, text: record.stateText, icon: "arrow.down.circle")
+                MetricPill(p, text: ByteText.format(record.totalBytes > 0 ? record.totalBytes : record.writtenBytes), icon: "internaldrive")
+            }
+            if record.isActive {
+                ProgressView(value: record.fraction).tint(p.primary)
+            }
+        }
+        .panel(p)
+    }
+
+    private var filesCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("文件")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(p.onSurface)
+            if files.isEmpty {
+                Text("目录为空")
+                    .font(.system(size: 13))
+                    .foregroundColor(p.onSurfaceVariant)
+            } else {
+                ForEach(Array(files.enumerated()), id: \.offset) { pair in
+                    HStack {
+                        Text(pair.element.name)
+                            .font(.system(size: 13))
+                            .foregroundColor(p.onSurface)
+                            .lineLimit(1)
+                        Spacer()
+                        Text(ByteText.format(pair.element.size))
+                            .font(.system(size: 12))
+                            .foregroundColor(p.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .panel(p)
+    }
+
+    private var actionsCard: some View {
+        VStack(spacing: 10) {
+            SecondaryButton(p, title: "用其他 App 打开文件夹", icon: "square.and.arrow.up") {
+                showShare = true
+            }
+            .disabled(files.isEmpty)
+
+            if record.isActive {
+                SecondaryButton(p, title: "取消下载", icon: "xmark") {
+                    app.cancelDownload(record)
+                }
+            } else {
+                SecondaryButton(p, title: "重新下载", icon: "arrow.clockwise") {
+                    app.retryDownload(record)
+                }
+                SecondaryButton(p, title: "删除文件与记录", icon: "trash") {
+                    showDeleteConfirm = true
+                }
+            }
+        }
+        .panel(p)
     }
 
     private func reload() {
