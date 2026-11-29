@@ -75,14 +75,14 @@ public enum PlatformCrypto {
         let outputCapacity = data.count + kCCBlockSizeAES128
         var output = [UInt8](repeating: 0, count: outputCapacity)
         var outputLength = 0
-        let options = padding ? kCCOptionPKCS7Padding : 0
+        let options: UInt32 = padding ? UInt32(kCCOptionPKCS7Padding) : 0
         let status: CCCryptorStatus = key.withUnsafeBytes { keyBytes in
             data.withUnsafeBytes { dataBytes in
                 iv.withUnsafeBytes { ivBytes in
                     CCCrypt(
                         CCOperation(decrypt ? kCCDecrypt : kCCEncrypt),
                         CCAlgorithm(kCCAlgorithmAES),
-                        CCOption(options),
+                        options,
                         keyBytes.baseAddress, key.count,
                         iv.isEmpty ? nil : ivBytes.baseAddress,
                         dataBytes.baseAddress, data.count,
