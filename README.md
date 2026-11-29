@@ -95,6 +95,15 @@ Swift 层未能真正交叉编译到 iOS 目标，原因是 Linux 工具链不�
 
 SwiftUI 界面层在无 Xcode 的 Linux 环境无法编译验证，若首次编译出现少量 API 名称差异，按 Xcode 报错微调即可，不影响协议与下载部分。
 
+## 已验证出 IPA
+
+2026-11-29 在 GitHub Actions `macos-15`（Xcode 16）上真实编译通过：
+
+- 第一次编译失败于 `PlatformCrypto.swift`：iOS 上 `CommonCrypto` 不导出 `CCOption` 类型，改为 `UInt32` 已修复。
+- 第二次编译成功，产物：`WorkshopOnIOS.ipa`（435 KB，未签名），内部 `Payload/WorkshopOnIOS.app/WorkshopOnIOS` 为 1.09 MB 的 **Mach-O 64-bit arm64** 可执行文件，`MinimumOSVersion = 15.0`。
+
+安装方式（越狱机）：AppSync Unified 直接装 ipa；或 TrollStore；或 `ldid -S` 伪签名后丢进 `/Applications`。
+
 ## 出 IPA
 
 本机（macOS）一条命令：

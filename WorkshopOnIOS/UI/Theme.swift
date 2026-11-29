@@ -4,15 +4,14 @@ enum Theme {
     static let accent = Color(red: 0.35, green: 0.62, blue: 0.98)
     static let card = Color(uiColor: .secondarySystemBackground)
     static let subtle = Color.secondary
-    static let corner: CGFloat = 14
+    static let corner: CGFloat = 18
 }
 
 struct CardBackground: ViewModifier {
     func body(content: Content) -> some View {
         content
             .padding(14)
-            .background(Theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+            .glassBackground(cornerRadius: Theme.corner)
     }
 }
 

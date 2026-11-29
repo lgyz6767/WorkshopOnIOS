@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		E0747BF04CCE42B18C01200D = {isa = PBXBuildFile; fileRef = 7E57681AB3F44F558995D17E; };
+		4F2B884625AC497BB3953081 = {isa = PBXBuildFile; fileRef = 066EFD0FD39D45DA8482C10D; };
 		86152A66F9FA4281ABD1569A = {isa = PBXBuildFile; fileRef = F19B2C316AA1403097E6F6FB; };
 		262747B4D17B481EBA15566F = {isa = PBXBuildFile; fileRef = FAE21F52650E4BC08B45F5D8; };
 		29E106728A9741B7AF9C2846 = {isa = PBXBuildFile; fileRef = B100F464138F47B5B54B0395; };
@@ -58,6 +60,8 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		7E57681AB3F44F558995D17E = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Glass.swift"; sourceTree = "<group>"; };
+		066EFD0FD39D45DA8482C10D = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Assets.xcassets"; sourceTree = "<group>"; };
 		C15D8B67891D490299FB2FE4 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = WorkshopOnIOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		701770D14CD84A57AE6CE811 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "WorkshopOnIOS-Bridging-Header.h"; sourceTree = "<group>"; };
 		F19B2C316AA1403097E6F6FB = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkshopOnIOSApp.swift"; sourceTree = "<group>"; };
@@ -233,6 +237,7 @@
 			isa = PBXGroup;
 			children = (
 				41298B14624B40DC8CB28E67,
+				066EFD0FD39D45DA8482C10D,
 			);
 			path = "Resources";
 			name = "Resources";
@@ -252,6 +257,7 @@
 				A0694F700CED42B19176984E,
 				1D73F62B391D4CE493ED6A3A,
 				4305F2FE16614757BCB3F53E,
+				7E57681AB3F44F558995D17E,
 			);
 			path = "UI";
 			name = "UI";
@@ -426,6 +432,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				4F2B884625AC497BB3953081,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -436,6 +443,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E0747BF04CCE42B18C01200D,
 				86152A66F9FA4281ABD1569A,
 				262747B4D17B481EBA15566F,
 				29E106728A9741B7AF9C2846,
@@ -529,6 +537,7 @@
 		146CD1BE06E4441EB4E63ADD = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_ENABLE_OBJC_ARC = YES;
@@ -569,6 +578,7 @@
 		E1C6E03E5385475AB2CABD07 = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_ENABLE_OBJC_ARC = YES;
