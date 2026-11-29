@@ -10,7 +10,7 @@ import UIKit
 final class GlassBackdropView: UIView {
     private let sheen = CAGradientLayer()
     private let edge = CAShapeLayer()
-    private let tint = CALayer()
+    private let tintLayer = CALayer()
     private var fallbackBlur: UIVisualEffectView?
     private var glassCornerRadius: CGFloat
     private var glassTint: UIColor
@@ -44,10 +44,10 @@ final class GlassBackdropView: UIView {
         }
     }
 
-    func apply(tint: UIColor, alpha: CGFloat) {
-        glassTint = tint
+    func apply(tint color: UIColor, alpha: CGFloat) {
+        glassTint = color
         tintAlpha = alpha
-        tint.backgroundColor = tint.withAlphaComponent(alpha).cgColor
+        tintLayer.backgroundColor = color.withAlphaComponent(alpha).cgColor
     }
 
     private func setup() {
@@ -57,8 +57,8 @@ final class GlassBackdropView: UIView {
 
         configurePrivateBackdrop()
 
-        tint.backgroundColor = glassTint.withAlphaComponent(tintAlpha).cgColor
-        layer.addSublayer(tint)
+        tintLayer.backgroundColor = glassTint.withAlphaComponent(tintAlpha).cgColor
+        layer.addSublayer(tintLayer)
 
         sheen.colors = [
             UIColor.white.withAlphaComponent(0.28).cgColor,
@@ -108,7 +108,7 @@ final class GlassBackdropView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         fallbackBlur?.frame = bounds
-        tint.frame = bounds
+        tintLayer.frame = bounds
         sheen.frame = bounds
 
         let radius = min(glassCornerRadius, min(bounds.width, bounds.height) / 2)
