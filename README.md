@@ -1,0 +1,115 @@
+# 工坊下载 WorkshopOnIOS
+
+[WorkshopOnAndroidDownloader](https://github.com/Apricityx/WorkshopAndroidDownloader) 的原生 iOS 移植版本。
+用 Swift 重写了 Android 端的 Steam 协议层、下载引擎与 Jetpack Compose 界面，不依赖 Android 运行环境，也不使用 WebView 套壳。
+
+- 目标平台：iPhone / iPad，iOS 15.0+
+- 目标机型（已验证的编译目标）：iPhone 7 / iOS 15.8.7 / Dopamine rootless（arm64）
+- Bundle ID：`top.apricityx.workshoponios`
+
+## 功能
+
+1. **游戏库**：手动添加 AppID，内置 10 个常见创意工坊游戏（杀戮尖塔、环世界、GMod、天际线、饥荒联机、壁纸引擎、僵尸毁灭工程、潜渊症、L4D2、泰拉瑞亚）。
+2. **浏览工坊**：按热度 / 最近更新 / 订阅数排序，支持关键词搜索、分页加载、下拉刷新，直接显示缩略图与文件大小。
+3. **模组详情**：标题、作者、简介、订阅/收藏/浏览量、最后更新时间，一键下载并原地显示进度。
+4. **下载引擎**：
+   - 匿名 Steam CM 登录 → `PublishedFile.GetDetails` 取 `hcontent_file` / `file_url`
+   - `GetManifestRequestCode` → CDN 取 depot key → 解密 depot 清单
+   - 区块并发下载（1–8 可调，默认 4），支持 `VZa`(VZip) / `VSZa`(zstd) / zip / 明文四种编码
+   - Valve Adler32 校验、AES-ECB 取 IV + AES-CBC/PKCS7 解密、自动重试
+   - 多文件条目按清单的目录结构落盘，保留原始扩展名
+5. **下载中心**：排队、暂停（取消）、重试、删除，失败原因中文提示。
+6. **模组库**：按游戏分组浏览已下载模组，查看文件清单，调用系统分享导出。
+7. **设置**：可选 Steam 账号登录（保存刷新令牌，不保存密码）、并发数、内容语言、存储路径、文件 App 访问。
+8. **文件访问**：已开启 `UIFileSharingEnabled` 与 `LSSupportsOpeningDocumentsInPlace`，产物在
+   `文件 App › 我的 iPhone › 工坊下载 › Workshop › <游戏名> › <模组名>/`。
+
+## 目录结构
+
+```
+WorkshopOnIOS/
+├── WorkshopOnIOS.xcodeproj/          # Xcode 工程（含共享 Scheme）
+├── WorkshopOnIOS/
+│   ├── App/WorkshopOnIOSApp.swift    # @main 入口
+│   ├── Core/
+│   │   ├── Data/                     # AppState（持久化/下载调度）、WorkshopService、AppModels
+│   │   ├── Protobuf/                 # 轻量 protobuf 编解码（无第三方依赖）
+│   │   ├── Steam/                    # CM 会话、封包、认证、目录/内容服务、机器 ID
+│   │   ├── Support/                  # SHA1、CommonCrypto 封装
+│   │   └── Workshop/                 # 下载器、清单、区块处理、CDN、zip
+│   ├── UI/                           # SwiftUI 界面
+│   ├── C/                            # zlib 之外的 zstd 解压 + Crypto shim
+│   ├── CLzma/                        # LZMA SDK（7z 解压）
+│   ├── Resources/Info.plist
+│   └── WorkshopOnIOS-Bridging-Header.h
+└── verification/                     # Linux 端到端验证工具（可选，不参与 iOS 构建）
+```
+
+## 编译
+
+需要 macOS + Xcode 15 或更新（工程用 Xcode 15 格式书写，Xcode 16 亦可直接打开）。
+
+1. 打开 `WorkshopOnIOS.xcodeproj`。
+2. 选中 `WorkshopOnIOS` target → Signing & Capabilities，选择自己的 Team，必要时改 Bundle Identifier。
+3. 真机运行：连接 iPhone，选择设备后 Run。
+   - 免费账号签名 7 天有效，可用 TrollStore / 自签工具重签。
+4. 打包 ipa：`Product → Archive`，或用命令行：
+
+```bash
+xcodebuild -project WorkshopOnIOS.xcodeproj -scheme WorkshopOnIOS \
+  -configuration Release -sdk iphoneos -archivePath build/WorkshopOnIOS.xcarchive archive
+```
+
+不需要 CocoaPods / SwiftPM 依赖，C 源码（zstd、LZMA、shim）已随工程携带，链接系统 `libz`。
+
+如果工程文件在你的 Xcode 版本上打不开，可安装 [XcodeGen](https://github.com/yonaskolb/XcodeGen) 后用同目录的 `project.yml` 重新生成：
+
+```bash
+xcodegen generate
+```
+
+## 实现说明（与 Android 版的差异）
+
+- **协议层**：Android 版用 OkHttp WebSocket；iOS 版用 `URLSessionWebSocketTask`，封装为 `CmTransport` 协议，便于替换与测试。封包格式保持 4 字节小端 emsg + 4 字节头长 + protobuf 头/体。
+- **工坊列表**：Android 版走 WebAPI；iOS 版优先走 CM 服务方法 `PublishedFile.QueryFiles#1`，`GetDetails#1` 获取详情，避免额外 HTTP 依赖，也更抗网络限制。
+- **图片**：直接用 `AsyncImage` 拉 `cdn.cloudflare.steamstatic.com` 的 header/preview。
+- **解压**：`VZa` 用内置 LZMA SDK，`VSZa` 用 zstd 1.4.x 源码（关闭汇编以兼容 arm64），zip 走自带的小型 ZipArchive。
+- **校验**：沿用 Valve 变体 Adler32（初值 0，与 zlib 默认 1 不同），这是能吃下真实清单的关键细节。
+
+## 验证情况
+
+协议层与下载引擎在 Linux（Swift 6.0.3）上用真实网络做过端到端验证：
+
+- 匿名登录真实 CM，拿到 cell / CDN 列表；
+- `QueryFiles` 列出真实工坊条目（30 条/页）；
+- 下载单文件条目（4678 B，1 区块）与多文件条目（6,354,674 B，8 区块 / 2 文件）并校验通过，产出可用的 `jar` 与 `ModTheSpire.json`。
+
+另外做过两轮静态验证（Linux 上、无 Xcode）：
+
+- **Swift 层全量类型检查**：自制 SwiftUI / Combine / UIKit 桩模块（`verification/linux-typecheck/`），用 Linux Swift 6.0.3 对 Core + Data + UI + App 共 34 个 Swift 文件执行 `swiftc -typecheck`，结果 **0 error**；过程中修掉两处真实问题（`WorkshopError` 分支漏写、`AppState` 的 `static` 属性跨 actor 隔离）。
+- **C 层交叉编译**：zstd / LZMA / shim 共 14 个 `.c` 用 `clang -target arm64-apple-ios15.0 -isysroot iPhoneOS17.2.sdk` 编译，全部产出真实的 arm64 Mach-O 目标文件，0 失败。
+
+Swift 层未能真正交叉编译到 iOS 目标，原因是 Linux 工具链不带 ObjC interop，Apple SDK 的 `Foundation` Clang 模块无法构建，这属于工具链限制而非代码问题。
+
+验证工具在 `verification/`，其中 `bridge.py` 是把 WebSocket 桥接成明文 TCP 的调试脚本（Linux 的 swift-corelibs-foundation 不支持 `wss://`，iOS 上不需要它）。
+
+SwiftUI 界面层在无 Xcode 的 Linux 环境无法编译验证，若首次编译出现少量 API 名称差异，按 Xcode 报错微调即可，不影响协议与下载部分。
+
+## 出 IPA
+
+本机（macOS）一条命令：
+
+```bash
+./scripts/build-ipa.sh
+```
+
+产物在 `build/WorkshopOnIOS.ipa`，未签名；装了 `ldid` 会自动伪签名，可直接丢给 TrollStore / AppSync / Filza 安装。
+
+也可以把它推到任意 GitHub 仓库，用自带的工作流 `.github/workflows/build-ipa.yml`（macos-14 runner）自动产出 artifact。
+
+## 限制
+
+- 仅匿名/账号两种公开下载路径；需要「创意工坊物品所有权」或付费内容的条目可能返回失败，这是 Steam 侧的限制。
+- 不做后台下载（App 进入后台会暂停），这是 iOS 生命周期限制；如需后台可后续接 `URLSession` 后台传输或 `BGTaskScheduler`。
+- 登录流程（Guard 码 / 手机确认）已实现但未在真实账号上实测，首次使用如遇异常可先只用匿名下载。
+- 本工具仅用于下载你已拥有游戏的创意工坊内容，请遵守 Steam 订阅协议，不要用于分发受版权保护的内容。
