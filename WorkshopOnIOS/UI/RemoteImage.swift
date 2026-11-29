@@ -6,28 +6,35 @@ struct RemoteImage: View {
     var height: CGFloat = 160
 
     var body: some View {
-        ZStack {
-            Rectangle().fill(Color(uiColor: .tertiarySystemFill))
-            if let url {
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case let .success(image):
-                        image.resizable().scaledToFill()
-                    default:
+        // 关键：先用 Color.clear 占位决定布局尺寸，图片只放在 overlay 里。
+        // 若把 resizable 图片直接放进 ZStack，它会带回原图固有宽度（1920），
+        // 把整张卡片撑得比屏幕还宽，导致右侧被裁掉。
+        Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .overlay(
+                ZStack {
+                    Rectangle().fill(Color(uiColor: .tertiarySystemFill))
+                    if let url {
+                        AsyncImage(url: url) { phase in
+                            switch phase {
+                            case let .success(image):
+                                image.resizable().scaledToFill()
+                            default:
+                                Image(systemName: "photo")
+                                    .font(.system(size: 22))
+                                    .foregroundColor(Color.gray)
+                            }
+                        }
+                    } else {
                         Image(systemName: "photo")
                             .font(.system(size: 22))
                             .foregroundColor(Color.gray)
                     }
                 }
-            } else {
-                Image(systemName: "photo")
-                    .font(.system(size: 22))
-                    .foregroundColor(Color.gray)
-            }
-        }
-        .frame(height: height)
-        .frame(maxWidth: .infinity)
-        .clipped()
+                .clipped()
+            )
+            .clipped()
     }
 }
 

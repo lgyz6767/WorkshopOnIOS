@@ -50,6 +50,7 @@ struct LoginView: View {
                     .foregroundColor(p.onSurfaceVariant)
                     .padding(.horizontal, 4)
             }
+            .frame(width: Layout.contentWidth, alignment: .leading)
             .padding(.horizontal, 16)
             .padding(.top, 84)
             .padding(.bottom, 100)

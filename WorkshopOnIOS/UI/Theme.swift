@@ -45,6 +45,13 @@ extension Color {
 
 // MARK: - 尺寸（dp ≈ pt）
 
+enum Layout {
+    /// 屏幕宽度减去左右各 16pt 的正文宽度（与 Android 端 16dp 边距一致）
+    static var contentWidth: CGFloat {
+        max(0, UIScreen.main.bounds.width - 32)
+    }
+}
+
 enum Metric {
     static let small: CGFloat = 20
     static let medium: CGFloat = 24

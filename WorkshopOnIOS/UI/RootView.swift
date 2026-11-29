@@ -21,32 +21,82 @@ struct RootView: View {
     @State private var game: GameEntry?
     @State private var details: PublishedFileDetails?
     @State private var record: DownloadRecord?
+    @State private var nativeTab: Int = 0
 
     private var p: Palette { Palette(colorScheme) }
     private var current: AppScreen { stack.last ?? .library }
     private var isRoot: Bool { stack.count <= 1 }
+    /// liquidass 模式且处于根页面时，底栏交给系统原生 UITabBar，让插件把它 hook 成液态玻璃。
+    private var usesNativeChrome: Bool { GlassEngine.useLiquidAss && isRoot }
+    private var effective: AppScreen {
+        usesNativeChrome ? (nativeTab == 0 ? .library : .modLibrary) : current
+    }
 
     var body: some View {
         ZStack {
             LiquidWallpaper(p: p)
 
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if usesNativeChrome {
+                nativeTabs
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
 
             VStack(spacing: 0) {
                 topBar
                 Spacer()
-                if isRoot {
+                if isRoot && !usesNativeChrome {
                     bottomBar
                 }
             }
         }
+        .onAppear {
+            GlassEngine.useLiquidAss = app.settings.useLiquidAssGlass
+        }
+        .onChange(of: app.settings.useLiquidAssGlass) { enabled in
+            GlassEngine.useLiquidAss = enabled
+        }
+    }
+
+    // MARK: - 原生底栏（liquidass 模式）
+
+    private var nativeTabs: some View {
+        TabView(selection: $nativeTab) {
+            LibraryView(
+                onOpenGame: { entry in
+                    game = entry
+                    push(.browse)
+                },
+                onDownloads: { push(.downloads) },
+                onSettings: { push(.settings) },
+                onMods: {
+                    stack = [.library]
+                    nativeTab = 1
+                }
+            )
+            .tabItem {
+                Label("游戏库", systemImage: "arrow.down.to.line")
+            }
+            .tag(0)
+
+            ModLibraryView(onOpen: { item in
+                record = item
+                push(.downloadDetail)
+            })
+            .tabItem {
+                Label("模组库", systemImage: "shippingbox")
+            }
+            .tag(1)
+        }
+        .accentColor(p.primary)
     }
 
     // MARK: - 路由
 
     private var title: String {
-        switch current {
+        switch effective {
         case .library: return "游戏库"
         case .browse: return game?.name ?? "创意工坊"
         case .detail: return details?.title ?? "模组详情"
@@ -141,18 +191,18 @@ struct RootView: View {
                 .glassCapsule(p, height: 52, horizontalPadding: 18)
 
             HStack(spacing: 10) {
-                if current != .downloads {
+                if effective != .downloads {
                     GlassIconButton(
                         p: p,
                         icon: "arrow.down.to.line",
                         badge: app.downloads.filter(\.isActive).count
                     ) { push(.downloads) }
                 }
-                if current == .library {
+                if effective == .library {
                     GlassIconButton(p: p, icon: "plus") { push(.addGame) }
                     GlassIconButton(p: p, icon: "gearshape") { push(.settings) }
                 }
-                if current == .modLibrary {
+                if effective == .modLibrary {
                     GlassIconButton(p: p, icon: "square.grid.2x2") { push(.library) }
                     GlassIconButton(p: p, icon: "gearshape") { push(.settings) }
                 }

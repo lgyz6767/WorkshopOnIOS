@@ -8,6 +8,8 @@ public actor WorkshopService {
     private let http: HTTPClient
     private var session: SteamCMSession?
     private var loggedInAccount: String?
+    /// 最近一次连接/登录失败的原始原因，用来替代笼统的“会话尚未连接”。
+    public private(set) var lastConnectionError: String?
 
     public init(
         directory: SteamDirectoryClient = SteamDirectoryClient(),
@@ -28,16 +30,17 @@ public actor WorkshopService {
         }
         let identity = account?.accountName ?? "anonymous"
         if loggedInAccount != identity, await session.session == nil {
-            if let account {
-                if let servers = try? await directory.loadCMServers() {
-                    _ = try? await session.logon(servers, account: account.session)
-                    loggedInAccount = identity
+            do {
+                let servers = try await directory.loadCMServers()
+                if let account {
+                    _ = try await session.logon(servers, account: account.session)
+                } else {
+                    _ = try await session.logonAnonymous(servers)
                 }
-            } else {
-                if let servers = try? await directory.loadCMServers() {
-                    _ = try? await session.logonAnonymous(servers)
-                    loggedInAccount = identity
-                }
+                loggedInAccount = identity
+                lastConnectionError = nil
+            } catch {
+                lastConnectionError = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
             }
         }
         return session
@@ -65,6 +68,10 @@ public actor WorkshopService {
         account: StoredAccount?
     ) async throws -> [PublishedFileDetails] {
         let session = await sessionIfAvailable(account: account)
+        if await session.session == nil {
+            throw SteamProtocolError.transport(lastConnectionError
+                ?? "无法连接 Steam CM 节点，当前网络可能被拦截，请开启加速器或代理后重试")
+        }
         do {
             return try await resolver.queryFilesViaCM(
                 session: session,

@@ -63,6 +63,7 @@ struct BrowseView: View {
                     }
                 }
             }
+            .frame(width: Layout.contentWidth, alignment: .leading)
             .padding(.horizontal, 16)
             .padding(.top, 84)
             .padding(.bottom, 100)

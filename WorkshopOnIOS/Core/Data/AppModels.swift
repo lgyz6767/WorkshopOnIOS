@@ -106,8 +106,25 @@ public struct AppSettings: Codable, Sendable {
     public var maxConcurrentChunks: Int = 4
     public var language: String = "schinese"
     public var keepAnonymousSession: Bool = true
+    /// 使用 liquidass 注入的液态玻璃引擎；未装插件的设备自动回退内置玻璃。
+    public var useLiquidAssGlass: Bool = false
+
+    private enum CodingKeys: String, CodingKey {
+        case maxConcurrentChunks
+        case language
+        case keepAnonymousSession
+        case useLiquidAssGlass
+    }
 
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        maxConcurrentChunks = (try? c.decodeIfPresent(Int.self, forKey: .maxConcurrentChunks)) ?? 4
+        language = (try? c.decodeIfPresent(String.self, forKey: .language)) ?? "schinese"
+        keepAnonymousSession = (try? c.decodeIfPresent(Bool.self, forKey: .keepAnonymousSession)) ?? true
+        useLiquidAssGlass = (try? c.decodeIfPresent(Bool.self, forKey: .useLiquidAssGlass)) ?? false
+    }
 }
 
 // MARK: - Account

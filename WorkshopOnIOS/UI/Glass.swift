@@ -1,5 +1,38 @@
 import SwiftUI
 import UIKit
+import Darwin
+
+/// 全局玻璃模式。开启后优先使用 liquidass 注入进程导出的真玻璃，失败自动回退。
+enum GlassEngine {
+    static var useLiquidAss = false
+}
+
+/// liquidass 的对外入口 `LGLiquidGlassViewCreate`，运行时用 dlsym 解析。
+/// 未安装/未注入时返回 nil，不产生链接依赖。
+enum LiquidAssBridge {
+    typealias CreateFn = @convention(c) (CGRect, NSString, NSDictionary?, AutoreleasingUnsafeMutablePointer<NSError?>?) -> UIView?
+
+    static let create: CreateFn? = {
+        guard let handle = dlopen(nil, RTLD_LAZY) else { return nil }
+        guard let symbol = dlsym(handle, "LGLiquidGlassViewCreate") else { return nil }
+        return unsafeBitCast(symbol, to: CreateFn.self)
+    }()
+
+    static var isAvailable: Bool { create != nil }
+
+    static func make(frame: CGRect, identifier: String, cornerRadius: CGFloat) -> UIView? {
+        guard let create else { return nil }
+        guard let view = create(frame, identifier as NSString, nil, nil) else { return nil }
+        if view.responds(to: NSSelectorFromString("setLgCornerRadius:")) {
+            view.setValue(cornerRadius, forKey: "lgCornerRadius")
+        }
+        if view.responds(to: NSSelectorFromString("lgRefresh")) {
+            _ = view.perform(NSSelectorFromString("lgRefresh"))
+        }
+        view.isUserInteractionEnabled = false
+        return view
+    }
+}
 
 /// 应用内的液态玻璃表面。
 ///
@@ -21,11 +54,14 @@ final class GlassBackdropView: UIView {
     private var glassCornerRadius: CGFloat
     private var glassTint: UIColor
     private var tintAlpha: CGFloat
+    private var realGlass: UIView?
+    private var realGlassIdentifier: String
 
     init(cornerRadius: CGFloat, tint: UIColor, tintAlpha: CGFloat) {
         glassCornerRadius = cornerRadius
         glassTint = tint
         self.tintAlpha = tintAlpha
+        realGlassIdentifier = "Default"
         super.init(frame: .zero)
         setup()
     }
@@ -34,6 +70,7 @@ final class GlassBackdropView: UIView {
         glassCornerRadius = 24
         glassTint = .white
         tintAlpha = 0.12
+        realGlassIdentifier = "Default"
         super.init(coder: coder)
         setup()
     }
@@ -94,8 +131,23 @@ final class GlassBackdropView: UIView {
         layer.addSublayer(edge)
     }
 
+    /// 按当前模式装载/卸载真玻璃层。
+    func refreshEngine() {
+        if GlassEngine.useLiquidAss, realGlass == nil {
+            if let view = LiquidAssBridge.make(frame: bounds, identifier: realGlassIdentifier, cornerRadius: glassCornerRadius) {
+                view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                addSubview(view)
+                realGlass = view
+            }
+        } else if !GlassEngine.useLiquidAss, let view = realGlass {
+            view.removeFromSuperview()
+            realGlass = nil
+        }
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
+        realGlass?.frame = bounds
         blur.frame = bounds
         tintLayer.frame = bounds
         sheen.frame = bounds
@@ -129,6 +181,7 @@ struct GlassBackdrop: UIViewRepresentable {
     func updateUIView(_ uiView: GlassBackdropView, context: Context) {
         uiView.cornerRadius = cornerRadius
         uiView.apply(tint: UIColor(tint), alpha: tintAlpha)
+        uiView.refreshEngine()
     }
 }
 

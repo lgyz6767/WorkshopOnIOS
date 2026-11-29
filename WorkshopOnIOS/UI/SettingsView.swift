@@ -21,10 +21,12 @@ struct SettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 accountCard
+                appearanceCard
                 downloadCard
                 storageCard
                 aboutCard
             }
+            .frame(width: Layout.contentWidth, alignment: .leading)
             .padding(.horizontal, 16)
             .padding(.top, 84)
             .padding(.bottom, 100)
@@ -69,6 +71,39 @@ struct SettingsView: View {
                     onLogin()
                 }
             }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .panel(p)
+    }
+
+    private var appearanceCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("界面")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(p.onSurface)
+
+            Toggle(isOn: Binding(
+                get: { app.settings.useLiquidAssGlass },
+                set: { app.settings.useLiquidAssGlass = $0 }
+            )) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("liquidass 液态玻璃引擎")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(p.onSurface)
+                    Text("开启后底栏改用系统原生标签栏，由 liquidass 自动 hook 成液态玻璃")
+                        .font(.system(size: 11))
+                        .foregroundColor(p.onSurfaceVariant)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .tint(p.primary)
+
+            Text(LiquidAssBridge.isAvailable
+                 ? "已检测到 liquidass 运行时，玻璃面板将直接调用 LGLiquidGlassViewCreate。"
+                 : "当前进程未检测到 liquidass，开启后玻璃面板仍使用内置模糊，装好插件并注销后即可生效。")
+                .font(.system(size: 11))
+                .foregroundColor(LiquidAssBridge.isAvailable ? p.primary : p.onSurfaceVariant)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .panel(p)
