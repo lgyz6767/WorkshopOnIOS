@@ -38,6 +38,14 @@ final class GlassBackdropView: UIView {
         setup()
     }
 
+    var cornerRadius: CGFloat {
+        get { glassCornerRadius }
+        set {
+            glassCornerRadius = newValue
+            setNeedsLayout()
+        }
+    }
+
     func apply(tint color: UIColor, alpha: CGFloat) {
         glassTint = color
         tintAlpha = alpha
