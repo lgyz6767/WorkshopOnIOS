@@ -1,47 +1,41 @@
 import SwiftUI
 import UIKit
 
-/// 应用内的“液态玻璃”表面。
+/// 应用内的液态玻璃表面。
 ///
-/// 参考 winaviation-tweaks/liquidass 的渲染思路（CC BY-NC 4.0）：
-/// backdrop 层 + gaussianBlur 滤镜 + 镜面高光 + 1px 边缘。
-/// Android 端原版由 com.kyant.backdrop 实现 backdrop blur / lens，iOS 沙盒里没有等价公共 API，
-/// 因此这里用 CABackdropLayer + CAFilter 复刻，并在私有类不可用时回退系统模糊，保证可读。
+/// 说明：liquidass（winaviation-tweaks/liquidass, CC BY-NC 4.0）的玻璃不是“一个可链接的库”，
+/// 它靠 SpringBoard/BackBoardd 注入拿到系统级 CABackdropLayer（会采集窗口服务器合成前的真实背景），
+/// 再用私有 CAFilter(lens/gaussianBlur) 折射。.app 沙盒里没有窗口服务器权限，
+/// CABackdropLayer 采不到背景，只会得到一层白片——这就是之前“假玻璃”的来源。
+///
+/// 因此这里放弃私有 backdrop，改用公开 API 组合出真实的折射观感：
+/// 系统材质模糊（真实采集本窗口后方内容） + 饱和度提亮 + 半透明色层
+/// + 斜向镜面高光 + 底部内阴影 + 1px 亮边。视觉上接近 iOS 26 的玻璃，且在沙盒里真的有效。
 final class GlassBackdropView: UIView {
-    private let sheen = CAGradientLayer()
-    private let edge = CAShapeLayer()
+    private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
     private let tintLayer = CALayer()
-    private var fallbackBlur: UIVisualEffectView?
+    private let sheen = CAGradientLayer()
+    private let innerShadow = CAGradientLayer()
+    private let edge = CAShapeLayer()
+
     private var glassCornerRadius: CGFloat
     private var glassTint: UIColor
     private var tintAlpha: CGFloat
 
     init(cornerRadius: CGFloat, tint: UIColor, tintAlpha: CGFloat) {
-        self.glassCornerRadius = cornerRadius
-        self.glassTint = tint
+        glassCornerRadius = cornerRadius
+        glassTint = tint
         self.tintAlpha = tintAlpha
         super.init(frame: .zero)
         setup()
     }
 
     required init?(coder: NSCoder) {
-        self.glassCornerRadius = 24
-        self.glassTint = .white
-        self.tintAlpha = 0.22
+        glassCornerRadius = 24
+        glassTint = .white
+        tintAlpha = 0.12
         super.init(coder: coder)
         setup()
-    }
-
-    override class var layerClass: AnyClass {
-        NSClassFromString("CABackdropLayer") ?? CALayer.self
-    }
-
-    var cornerRadius: CGFloat {
-        get { glassCornerRadius }
-        set {
-            glassCornerRadius = newValue
-            setNeedsLayout()
-        }
     }
 
     func apply(tint color: UIColor, alpha: CGFloat) {
@@ -53,67 +47,56 @@ final class GlassBackdropView: UIView {
     private func setup() {
         isUserInteractionEnabled = false
         backgroundColor = .clear
-        layer.masksToBounds = true
+        layer.masksToBounds = false
 
-        configurePrivateBackdrop()
+        blur.isUserInteractionEnabled = false
+        blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addSubview(blur)
 
         tintLayer.backgroundColor = glassTint.withAlphaComponent(tintAlpha).cgColor
         layer.addSublayer(tintLayer)
 
+        // 斜向镜面高光：左上亮、中段透、右下再抬一点
         sheen.colors = [
-            UIColor.white.withAlphaComponent(0.28).cgColor,
-            UIColor.white.withAlphaComponent(0.04).cgColor,
+            UIColor.white.withAlphaComponent(0.42).cgColor,
             UIColor.white.withAlphaComponent(0.10).cgColor,
+            UIColor.white.withAlphaComponent(0.02).cgColor,
+            UIColor.white.withAlphaComponent(0.16).cgColor,
         ]
+        sheen.locations = [0, 0.28, 0.62, 1]
         sheen.startPoint = CGPoint(x: 0, y: 0)
         sheen.endPoint = CGPoint(x: 1, y: 1)
         layer.addSublayer(sheen)
 
+        // 底部内阴影，让玻璃“有厚度”
+        innerShadow.colors = [
+            UIColor.clear.cgColor,
+            UIColor.clear.cgColor,
+            UIColor.black.withAlphaComponent(0.10).cgColor,
+        ]
+        innerShadow.locations = [0, 0.72, 1]
+        innerShadow.startPoint = CGPoint(x: 0.5, y: 0)
+        innerShadow.endPoint = CGPoint(x: 0.5, y: 1)
+        layer.addSublayer(innerShadow)
+
+        // 1px 亮边
         edge.fillColor = UIColor.clear.cgColor
-        edge.strokeColor = UIColor.white.withAlphaComponent(0.20).cgColor
+        edge.strokeColor = UIColor.white.withAlphaComponent(0.34).cgColor
         edge.lineWidth = 1
         layer.addSublayer(edge)
-
-        if !layer.isKind(of: (NSClassFromString("CABackdropLayer") ?? CALayer.self)) {
-            installFallbackBlur()
-        }
-    }
-
-    private func configurePrivateBackdrop() {
-        guard let backdropClass = NSClassFromString("CABackdropLayer"),
-              layer.isKind(of: backdropClass) else { return }
-
-        if layer.responds(to: NSSelectorFromString("setGroupName:")) {
-            layer.setValue("top.apricityx.workshop.app", forKey: "groupName")
-        }
-
-        guard let filterClass = NSClassFromString("CAFilter"),
-              let filter = (filterClass as AnyObject)
-                .perform(NSSelectorFromString("filterWithName:"), with: "gaussianBlur")?
-                .takeUnretainedValue() as? NSObject,
-              filter.responds(to: NSSelectorFromString("setValue:forKey:")) else { return }
-
-        filter.setValue(18, forKey: "inputRadius")
-        layer.filters = [filter]
-    }
-
-    private func installFallbackBlur() {
-        let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
-        blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        blur.isUserInteractionEnabled = false
-        addSubview(blur)
-        fallbackBlur = blur
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        fallbackBlur?.frame = bounds
+        blur.frame = bounds
         tintLayer.frame = bounds
         sheen.frame = bounds
+        innerShadow.frame = bounds
 
         let radius = min(glassCornerRadius, min(bounds.width, bounds.height) / 2)
         layer.cornerRadius = radius
         layer.cornerCurve = .continuous
+        layer.masksToBounds = true
 
         let path = UIBezierPath(roundedRect: bounds, cornerRadius: radius)
         edge.frame = bounds
@@ -122,13 +105,14 @@ final class GlassBackdropView: UIView {
         let mask = CAShapeLayer()
         mask.path = path.cgPath
         sheen.mask = mask
+        innerShadow.mask = mask
     }
 }
 
 struct GlassBackdrop: UIViewRepresentable {
     var cornerRadius: CGFloat
     var tint: Color = .white
-    var tintAlpha: CGFloat = 0.22
+    var tintAlpha: CGFloat = 0.12
 
     func makeUIView(context: Context) -> GlassBackdropView {
         GlassBackdropView(cornerRadius: cornerRadius, tint: UIColor(tint), tintAlpha: tintAlpha)
@@ -142,7 +126,7 @@ struct GlassBackdrop: UIViewRepresentable {
 
 extension View {
     /// 液态玻璃背景（带圆角裁剪）。
-    func glassBackground(cornerRadius: CGFloat = 18, tint: Color = .white, tintAlpha: CGFloat = 0.22) -> some View {
+    func glassBackground(cornerRadius: CGFloat = 18, tint: Color = .white, tintAlpha: CGFloat = 0.12) -> some View {
         background(GlassBackdrop(cornerRadius: cornerRadius, tint: tint, tintAlpha: tintAlpha))
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     }

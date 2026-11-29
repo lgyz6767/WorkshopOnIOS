@@ -96,12 +96,13 @@ struct PanelStyle: ViewModifier {
     func body(content: Content) -> some View {
         content
             .padding(padding)
-            .background(GlassBackdrop(cornerRadius: radius, tint: p.surface, tintAlpha: p.dark ? 0.26 : 0.22))
+            .background(GlassBackdrop(cornerRadius: radius, tint: p.surface, tintAlpha: p.dark ? 0.16 : 0.10))
             .overlay(
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .stroke(p.glassBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .shadow(color: p.onSurface.opacity(p.dark ? 0.28 : 0.10), radius: 18, x: 0, y: 8)
     }
 }
 
@@ -114,7 +115,7 @@ extension View {
         self
             .padding(.horizontal, horizontalPadding)
             .frame(height: height)
-            .background(GlassBackdrop(cornerRadius: height / 2, tint: p.surface, tintAlpha: p.dark ? 0.26 : 0.22))
+            .background(GlassBackdrop(cornerRadius: height / 2, tint: p.surface, tintAlpha: p.dark ? 0.16 : 0.10))
             .overlay(Capsule().stroke(p.glassBorder, lineWidth: 1))
             .clipShape(Capsule())
     }
@@ -287,7 +288,7 @@ struct SecondaryButton: View {
             .foregroundColor(p.onSurface)
             .frame(maxWidth: .infinity)
             .frame(height: 48)
-            .background(GlassBackdrop(cornerRadius: 24, tint: p.surface, tintAlpha: p.dark ? 0.2 : 0.16))
+            .background(GlassBackdrop(cornerRadius: 24, tint: p.surface, tintAlpha: p.dark ? 0.12 : 0.08))
             .overlay(Capsule().stroke(p.glassBorder, lineWidth: 1))
             .clipShape(Capsule())
         }
@@ -309,7 +310,7 @@ struct GlassIconButton: View {
                     .font(.system(size: 17, weight: .medium))
                     .foregroundColor(p.onSurface)
                     .frame(width: size, height: size)
-                    .background(GlassBackdrop(cornerRadius: size / 2, tint: p.surface, tintAlpha: p.dark ? 0.26 : 0.22))
+                    .background(GlassBackdrop(cornerRadius: size / 2, tint: p.surface, tintAlpha: p.dark ? 0.16 : 0.10))
                     .overlay(Circle().stroke(p.glassBorder, lineWidth: 1))
                     .clipShape(Circle())
 
