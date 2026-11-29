@@ -133,27 +133,54 @@ final class GlassBackdropView: UIView {
 
     /// 按当前模式装载/卸载真玻璃层。
     func refreshEngine() {
-        if GlassEngine.useLiquidAss, realGlass == nil {
-            if let view = LiquidAssBridge.make(frame: bounds, identifier: realGlassIdentifier, cornerRadius: glassCornerRadius) {
+        if GlassEngine.useLiquidAss {
+            // 直接拆掉磨砂层，而不是 isHidden：隐藏的 UIVisualEffectView 仍参与渲染，容易掉帧。
+            blur.removeFromSuperview()
+            sheen.removeFromSuperlayer()
+            innerShadow.removeFromSuperlayer()
+            edge.removeFromSuperlayer()
+
+            if realGlass == nil, let view = LiquidAssBridge.make(
+                frame: bounds,
+                identifier: realGlassIdentifier,
+                cornerRadius: glassCornerRadius
+            ) {
                 view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
                 addSubview(view)
                 realGlass = view
-                // 真玻璃已经自带折射/高光，内置模糊和镜面全部让位，避免两层叠出灰雾。
-                setFallbackHidden(true)
             }
-        } else if !GlassEngine.useLiquidAss, let view = realGlass {
-            view.removeFromSuperview()
-            realGlass = nil
-            setFallbackHidden(false)
-        }
-    }
 
-    private func setFallbackHidden(_ hidden: Bool) {
-        blur.isHidden = hidden
-        tintLayer.isHidden = hidden
-        sheen.isHidden = hidden
-        innerShadow.isHidden = hidden
-        edge.isHidden = hidden
+            if realGlass != nil {
+                // 真玻璃自带折射和 tint，内置 tint 一并撤掉。
+                tintLayer.removeFromSuperlayer()
+            } else {
+                // 没有真玻璃（插件未导出接口）时只留纯色半透明，不再有毛玻璃。
+                if tintLayer.superlayer == nil {
+                    layer.addSublayer(tintLayer)
+                }
+            }
+        } else {
+            if let view = realGlass {
+                view.removeFromSuperview()
+                realGlass = nil
+            }
+            if blur.superview == nil {
+                addSubview(blur)
+            }
+            if tintLayer.superlayer == nil {
+                layer.addSublayer(tintLayer)
+            }
+            if sheen.superlayer == nil {
+                layer.addSublayer(sheen)
+            }
+            if innerShadow.superlayer == nil {
+                layer.addSublayer(innerShadow)
+            }
+            if edge.superlayer == nil {
+                layer.addSublayer(edge)
+            }
+            setNeedsLayout()
+        }
     }
 
     override func layoutSubviews() {
