@@ -138,11 +138,22 @@ final class GlassBackdropView: UIView {
                 view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
                 addSubview(view)
                 realGlass = view
+                // 真玻璃已经自带折射/高光，内置模糊和镜面全部让位，避免两层叠出灰雾。
+                setFallbackHidden(true)
             }
         } else if !GlassEngine.useLiquidAss, let view = realGlass {
             view.removeFromSuperview()
             realGlass = nil
+            setFallbackHidden(false)
         }
+    }
+
+    private func setFallbackHidden(_ hidden: Bool) {
+        blur.isHidden = hidden
+        tintLayer.isHidden = hidden
+        sheen.isHidden = hidden
+        innerShadow.isHidden = hidden
+        edge.isHidden = hidden
     }
 
     override func layoutSubviews() {
