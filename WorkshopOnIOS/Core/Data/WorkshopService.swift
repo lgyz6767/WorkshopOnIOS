@@ -102,7 +102,19 @@ public actor WorkshopService {
     ) async throws -> [PublishedFileDetails] {
         var session = await sessionIfAvailable(account: account)
         do {
-            return try await query(session, appId: appId, page: page, searchText: searchText, queryType: queryType, days: days)
+            let first = try await query(session, appId: appId, page: page, searchText: searchText, queryType: queryType, days: days)
+            if !first.isEmpty { return first }
+            // 部分 query_type 在 CM 上会稳定返回 0 条（实测 2/4/5/7/8）。
+            // 与其把空列表丢给用户，不如换一个一定可用的排序再查一次。
+            if page == 1, let fallback = try? await query(
+                session, appId: appId, page: page,
+                searchText: searchText,
+                queryType: searchText == nil ? 1 : 12,
+                days: 0
+            ), !fallback.isEmpty {
+                return fallback
+            }
+            return first
         } catch {
             guard Self.isRetryable(error) else { throw error }
             // 半开连接在第二次进入页面时最常见：重建会话后重试一次。

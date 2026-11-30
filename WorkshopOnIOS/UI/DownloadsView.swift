@@ -100,6 +100,13 @@ private struct DownloadTaskCard: View {
                 }
                 .font(.system(size: 12))
                 .foregroundColor(p.onSurfaceVariant)
+
+                if let step = app.downloadLogs[record.id] {
+                    Text(step)
+                        .font(.system(size: 11))
+                        .foregroundColor(p.onSurfaceVariant)
+                        .lineLimit(2)
+                }
             } else {
                 HStack(spacing: 8) {
                     MetricPill(p, text: ByteText.format(record.totalBytes > 0 ? record.totalBytes : record.writtenBytes), icon: "internaldrive")

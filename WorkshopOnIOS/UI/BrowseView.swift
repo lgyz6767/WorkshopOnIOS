@@ -12,7 +12,11 @@ struct BrowseView: View {
     @State private var query = ""
     @State private var loading = false
     @State private var errorText: String?
+    @State private var infoText: String?
     @State private var didLoad = false
+    @State private var reloadToken = 0
+    @State private var searchDebounce: DispatchWorkItem?
+    @State private var listCap = 90
     @State private var sort: BrowseSort = .trend
     @State private var range: BrowseRange = .week
 
@@ -37,7 +41,7 @@ struct BrowseView: View {
                     CenteredPanel(
                         p: p,
                         title: query.isEmpty ? "没有可显示的模组" : "没有找到结果",
-                        message: errorText ?? (query.isEmpty ? "这个游戏当前没有抓取到公开模组。" : "换个关键词再试试。"),
+                        message: errorText ?? infoText ?? (query.isEmpty ? "这个游戏当前没有抓取到公开模组。" : "换个关键词再试试。"),
                         action: "重新加载",
                         onAction: { Task { await reload() } }
                     )
@@ -119,6 +123,7 @@ struct BrowseView: View {
                         .foregroundColor(p.onSurface)
                         .submitLabel(.search)
                         .onSubmit { Task { await reload() } }
+                        .onChange(of: query) { _ in scheduleSearch() }
                 }
                 .padding(.horizontal, 14)
                 .frame(height: 48)
@@ -230,7 +235,7 @@ struct BrowseView: View {
     }
 
     private var hasMore: Bool {
-        items.count >= Int(page) * 30 && items.count < 150
+        items.count >= Int(page) * 30 && items.count < listCap
     }
 
     /// 有搜索词时必须用 TextSearch 类型，否则 Steam 会忽略 search_text，
@@ -246,12 +251,24 @@ struct BrowseView: View {
 
     // MARK: - 网络
 
+    /// 输入停顿 0.5 秒自动查询。之前必须点放大镜才生效，且首屏还在 loading 时点击会被
+    /// `guard !loading` 直接吞掉，看起来就像「搜索是摆设」。
+    private func scheduleSearch() {
+        searchDebounce?.cancel()
+        let work = DispatchWorkItem { Task { await reload() } }
+        searchDebounce = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+    }
+
     private func reload() async {
-        guard !loading else { return }
+        reloadToken += 1
+        let token = reloadToken
         loading = true
         errorText = nil
+        infoText = nil
+        items = []
         do {
-            let result = try await app.service.browse(
+            var result = try await app.service.browse(
                 appId: game.appId,
                 page: 1,
                 searchText: query.isEmpty ? nil : query,
@@ -259,12 +276,20 @@ struct BrowseView: View {
                 queryType: effectiveQueryType,
                 days: effectiveDays
             )
+            guard token == reloadToken else { return }
+            if sort == .lastupdated {
+                result.sort { $0.timeUpdated > $1.timeUpdated }
+            }
             items = result
             page = 1
+            if result.isEmpty {
+                infoText = "这次查询没有返回条目（排序或范围可能被 Steam 限制），已自动换一种排序再试。"
+            }
         } catch {
+            guard token == reloadToken else { return }
             errorText = describe(error)
         }
-        loading = false
+        if token == reloadToken { loading = false }
     }
 
     private func loadMore() async {
@@ -406,8 +431,10 @@ struct ModRowCard: View {
 
 // MARK: - 排序模型
 
-/// query_type 采用 Steam 的 PublishedFileQueryType 取值：
-/// 2=最新发布, 4=趋势（热门）, 12=文本搜索, 13=订阅最多。
+/// query_type 采用 Steam 的 PublishedFileQueryType 取值。
+/// 实测（CM PublishedFile.QueryFiles，Garry's Mod 4000）：
+///   0/1/3/6/9/10/11/12/13 有数据；2（最新发布）、4（趋势）、5、7、8 返回 0 条。
+/// 之前默认用 4、最新/更新用 2，正是「啥也获取不了」的根因。
 enum BrowseSort: String, CaseIterable {
     case trend
     case mostrecent
@@ -425,8 +452,9 @@ enum BrowseSort: String, CaseIterable {
 
     var queryType: UInt32 {
         switch self {
-        case .trend: return 4
-        case .mostrecent, .lastupdated: return 2
+        case .trend: return 3
+        case .mostrecent: return 1
+        case .lastupdated: return 1   // CM 没有 lastupdated，取发布时间后按 time_updated 本地倒序
         case .subscriptions: return 13
         }
     }

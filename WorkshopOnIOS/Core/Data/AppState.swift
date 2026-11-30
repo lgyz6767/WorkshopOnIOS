@@ -12,6 +12,8 @@ public final class AppState: ObservableObject {
     @Published public private(set) var lastError: String?
     /// 实时下载速度（字节/秒），不持久化，翻页/重启后重新采样。
     @Published public private(set) var speeds: [UUID: Int64] = [:]
+    /// 每个任务最近一条流程日志（不落盘）：下载卡上直接显示「卡在哪一步」。
+    @Published public private(set) var downloadLogs: [UUID: String] = [:]
 
     public let service = WorkshopService()
 
@@ -201,6 +203,10 @@ public final class AppState: ObservableObject {
                 record.state = state.rawValue
                 if state == .completed {
                     record.fraction = 1
+                    downloadLogs[id] = nil
+                    speedSamples[id] = nil
+                    speeds[id] = nil
+                } else if state == .failed {
                     speedSamples[id] = nil
                     speeds[id] = nil
                 }
@@ -214,7 +220,7 @@ public final class AppState: ObservableObject {
                 updateSpeed(id, bytes: progress.writtenBytes)
             case let .log(line):
                 record.errorMessage = nil
-                _ = line
+                downloadLogs[id] = line
             case .fileCompleted:
                 break
             }

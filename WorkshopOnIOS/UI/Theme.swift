@@ -111,12 +111,16 @@ struct PanelStyle: ViewModifier {
                     .stroke(p.glassBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .shadow(color: p.onSurface.opacity(p.dark ? 0.28 : 0.10), radius: simple ? 6 : 18, x: 0, y: simple ? 3 : 8)
+            .shadow(color: p.onSurface.opacity(p.dark ? 0.28 : 0.10), radius: useSimple ? 6 : 18, x: 0, y: useSimple ? 3 : 8)
     }
+
+    /// 液态模式下整块面板也走轻量底：真玻璃每个实例都要做一次背景折射采样，
+    /// 页面里放十几块就会掉帧，而大面板本来就遮住了背景，换成半透明色观感几乎一致。
+    private var useSimple: Bool { simple || GlassEngine.useLiquidAss }
 
     @ViewBuilder
     private var panelBackground: some View {
-        if simple {
+        if useSimple {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .fill(p.surface.opacity(p.dark ? 0.14 : 0.42))
         } else {
