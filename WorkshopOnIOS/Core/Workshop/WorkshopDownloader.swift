@@ -193,7 +193,8 @@ public final class WorkshopDownloader: @unchecked Sendable {
             }
             connected = true
         } catch {
-            emit(.log("Steam CM 连接失败，改用公共 CDN 流程：\(error.localizedDescription)"))
+            emit(.log("Steam CM 连接失败：\(error.localizedDescription)"))
+            emit(.log("没有 CM 就取不到 Depot 密钥与 Manifest 请求码，私有/加密内容会下载失败；请开启加速器后重试"))
         }
         defer { Task { await session.close() } }
 

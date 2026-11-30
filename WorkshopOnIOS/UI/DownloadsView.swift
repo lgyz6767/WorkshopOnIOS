@@ -123,7 +123,7 @@ private struct DownloadTaskCard: View {
                 }
             }
         }
-        .panel(p)
+        .panel(p, simple: true)
     }
 
     private func timeText(_ date: Date) -> String {
@@ -193,7 +193,7 @@ struct DownloadDetailView: View {
                 ProgressView(value: record.fraction).tint(p.primary)
             }
         }
-        .panel(p)
+        .panel(p, simple: true)
     }
 
     private var filesCard: some View {
@@ -221,7 +221,7 @@ struct DownloadDetailView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .panel(p)
+        .panel(p, simple: true)
     }
 
     private var actionsCard: some View {
@@ -244,7 +244,7 @@ struct DownloadDetailView: View {
                 }
             }
         }
-        .panel(p)
+        .panel(p, simple: true)
     }
 
     private func reload() {

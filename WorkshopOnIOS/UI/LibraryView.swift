@@ -87,6 +87,6 @@ private struct GameShowcaseCard: View {
                 SecondaryButton(p, title: "移出游戏库", action: onSecondary)
             }
         }
-        .panel(p)
+        .panel(p, simple: true)
     }
 }

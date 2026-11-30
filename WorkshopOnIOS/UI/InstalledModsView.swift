@@ -57,7 +57,7 @@ struct ModLibraryView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .panel(p)
+        .panel(p, simple: true)
     }
 
     private var totalSize: Int64 {
@@ -97,7 +97,7 @@ private struct InstalledModCard: View {
                 .foregroundColor(p.onSurfaceVariant)
                 .padding(.top, 4)
         }
-        .panel(p)
+        .panel(p, simple: true)
         .onTapGesture(perform: onOpen)
     }
 

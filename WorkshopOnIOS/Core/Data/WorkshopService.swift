@@ -96,11 +96,13 @@ public actor WorkshopService {
         appId: UInt32,
         page: UInt32,
         searchText: String?,
-        account: StoredAccount?
+        account: StoredAccount?,
+        queryType: UInt32 = 2,
+        days: UInt32 = 0
     ) async throws -> [PublishedFileDetails] {
         var session = await sessionIfAvailable(account: account)
         do {
-            return try await query(session, appId: appId, page: page, searchText: searchText)
+            return try await query(session, appId: appId, page: page, searchText: searchText, queryType: queryType, days: days)
         } catch {
             guard Self.isRetryable(error) else { throw error }
             // 半开连接在第二次进入页面时最常见：重建会话后重试一次。
@@ -108,7 +110,7 @@ public actor WorkshopService {
             loggedInAccount = nil
             session = await sessionIfAvailable(account: account)
             do {
-                return try await query(session, appId: appId, page: page, searchText: searchText)
+                return try await query(session, appId: appId, page: page, searchText: searchText, queryType: queryType, days: days)
             } catch {
                 // CM 两次都不通时，用 WebAPI 兜底（HTTPS 走不同链路，常常还能通）。
                 if let list = try? await resolver.queryFilesViaWeb(
@@ -116,7 +118,8 @@ public actor WorkshopService {
                     page: page,
                     perPage: 30,
                     searchText: searchText,
-                    queryType: 1
+                    queryType: queryType,
+                    days: days
                 ), !list.isEmpty {
                     return list
                 }
@@ -133,7 +136,9 @@ public actor WorkshopService {
         _ session: SteamCMSession,
         appId: UInt32,
         page: UInt32,
-        searchText: String?
+        searchText: String?,
+        queryType: UInt32 = 2,
+        days: UInt32 = 0
     ) async throws -> [PublishedFileDetails] {
         if await session.session == nil {
             throw SteamProtocolError.transport(lastConnectionError
@@ -145,7 +150,8 @@ public actor WorkshopService {
             page: page,
             perPage: 30,
             searchText: searchText,
-            queryType: 1
+            queryType: queryType,
+            days: days
         )
     }
 

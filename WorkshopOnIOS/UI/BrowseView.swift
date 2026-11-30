@@ -13,6 +13,8 @@ struct BrowseView: View {
     @State private var loading = false
     @State private var errorText: String?
     @State private var didLoad = false
+    @State private var sort: BrowseSort = .trend
+    @State private var range: BrowseRange = .week
 
     private var p: Palette { Palette(colorScheme) }
 
@@ -23,6 +25,10 @@ struct BrowseView: View {
 
                 if let errorText {
                     MessageBanner(p: p, text: errorText, error: true)
+                }
+
+                if app.account == nil {
+                    guestNotice
                 }
 
                 if items.isEmpty && loading {
@@ -43,7 +49,7 @@ struct BrowseView: View {
                     )
                     .padding(.horizontal, 4)
 
-                    ForEach(items, id: \.publishedFileId) { item in
+                    ForEach(Array(items.enumerated()), id: \.element.publishedFileId) { index, item in
                         ModRowCard(
                             p: p,
                             item: item,
@@ -52,6 +58,12 @@ struct BrowseView: View {
                             onOpen: { onOpenDetail(item) },
                             onDownload: { download(item) }
                         )
+                        .onAppear {
+                            // 滚到接近底部才继续拉下一页，离开屏幕的卡片不保留 —— 长列表不再整段渲染。
+                            if index >= items.count - 4, hasMore, !loading {
+                                Task { await loadMore() }
+                            }
+                        }
                     }
 
                     if loading {
@@ -118,8 +130,73 @@ struct BrowseView: View {
                     Task { await reload() }
                 }
             }
+
+            sortSection
         }
         .panel(p)
+    }
+
+    private var guestNotice: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("当前处于未登录状态")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(p.onSurface)
+            Text("只能看到公开的搜索结果，部分内容可能不出现；部分模组需要登录已购买该游戏的 Steam 账号后才能下载。")
+                .font(.system(size: 12))
+                .foregroundColor(p.onSurfaceVariant)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .panel(p, simple: true)
+    }
+
+    // MARK: - 排序与范围
+
+    private var sortSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("排序方式")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(p.onSurface)
+
+            // 两行固定分组，和安卓原版换行位置一致（3 + 1）。
+            chipRow([.trend, .mostrecent, .lastupdated])
+            chipRow([.subscriptions])
+
+            if sort.supportsRange {
+                Text("热门范围")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(p.onSurface)
+                    .padding(.top, 2)
+
+                chipRow([.today, .week, .month, .quarter])
+                chipRow([.halfYear, .year, .all])
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func chipRow(_ options: [BrowseSort]) -> some View {
+        HStack(spacing: 8) {
+            ForEach(options, id: \.self) { option in
+                ChipButton(p: p, title: option.title, selected: sort == option) {
+                    sort = option
+                    Task { await reload() }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func chipRow(_ options: [BrowseRange]) -> some View {
+        HStack(spacing: 8) {
+            ForEach(options, id: \.self) { option in
+                ChipButton(p: p, title: option.title, selected: range == option) {
+                    range = option
+                    Task { await reload() }
+                }
+            }
+            Spacer(minLength: 0)
+        }
     }
 
     private var loadingCard: some View {
@@ -153,7 +230,18 @@ struct BrowseView: View {
     }
 
     private var hasMore: Bool {
-        items.count >= Int(page) * 30
+        items.count >= Int(page) * 30 && items.count < 150
+    }
+
+    /// 有搜索词时必须用 TextSearch 类型，否则 Steam 会忽略 search_text，
+    /// 这就是之前“搜索是摆设、列表不变”的原因。
+    private var effectiveQueryType: UInt32 {
+        if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return 12 }
+        return sort.queryType
+    }
+
+    private var effectiveDays: UInt32 {
+        query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && sort.supportsRange ? range.days : 0
     }
 
     // MARK: - 网络
@@ -167,7 +255,9 @@ struct BrowseView: View {
                 appId: game.appId,
                 page: 1,
                 searchText: query.isEmpty ? nil : query,
-                account: app.account
+                account: app.account,
+                queryType: effectiveQueryType,
+                days: effectiveDays
             )
             items = result
             page = 1
@@ -186,7 +276,9 @@ struct BrowseView: View {
                 appId: game.appId,
                 page: next,
                 searchText: query.isEmpty ? nil : query,
-                account: app.account
+                account: app.account,
+                queryType: effectiveQueryType,
+                days: effectiveDays
             )
             items.append(contentsOf: result)
             page = next
@@ -265,7 +357,7 @@ struct ModRowCard: View {
 
             downloadButton
         }
-        .panel(p)
+        .panel(p, simple: true)
         .onTapGesture(perform: onOpen)
     }
 
@@ -283,7 +375,7 @@ struct ModRowCard: View {
                 }
             }
             .frame(width: 42, height: 42)
-            .background(GlassBackdrop(cornerRadius: 21, tint: p.surface, tintAlpha: p.dark ? 0.24 : 0.18))
+            .background(Circle().fill(p.surface.opacity(p.dark ? 0.18 : 0.45)))
             .overlay(Circle().stroke(p.glassBorder, lineWidth: 1))
             .clipShape(Circle())
         }
@@ -308,5 +400,96 @@ struct ModRowCard: View {
             value = String(value[value.startIndex ..< range.lowerBound])
         }
         return value.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+
+// MARK: - 排序模型
+
+/// query_type 采用 Steam 的 PublishedFileQueryType 取值：
+/// 2=最新发布, 4=趋势（热门）, 12=文本搜索, 13=订阅最多。
+enum BrowseSort: String, CaseIterable {
+    case trend
+    case mostrecent
+    case lastupdated
+    case subscriptions
+
+    var title: String {
+        switch self {
+        case .trend: return "热门"
+        case .mostrecent: return "最新发布"
+        case .lastupdated: return "最近更新"
+        case .subscriptions: return "订阅最多"
+        }
+    }
+
+    var queryType: UInt32 {
+        switch self {
+        case .trend: return 4
+        case .mostrecent, .lastupdated: return 2
+        case .subscriptions: return 13
+        }
+    }
+
+    var supportsRange: Bool { self == .trend }
+}
+
+enum BrowseRange: String, CaseIterable {
+    case today
+    case week
+    case month
+    case quarter
+    case halfYear
+    case year
+    case all
+
+    var title: String {
+        switch self {
+        case .today: return "今日"
+        case .week: return "本周"
+        case .month: return "30天"
+        case .quarter: return "3个月"
+        case .halfYear: return "6个月"
+        case .year: return "1年"
+        case .all: return "全部时间"
+        }
+    }
+
+    var days: UInt32 {
+        switch self {
+        case .today: return 1
+        case .week: return 7
+        case .month: return 30
+        case .quarter: return 90
+        case .halfYear: return 180
+        case .year: return 365
+        case .all: return 0
+        }
+    }
+}
+
+// MARK: - 标签按钮
+
+struct ChipButton: View {
+    let p: Palette
+    let title: String
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        LiquidPressButton(stretch: 0.10, action: action) {
+            Text(title)
+                .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                .foregroundColor(selected ? p.primary : p.onSurfaceVariant)
+                .padding(.horizontal, 14)
+                .frame(height: 36)
+                .background(
+                    Capsule().fill(selected ? p.primary.opacity(0.14) : p.surface.opacity(p.dark ? 0.12 : 0.55))
+                )
+                .overlay(
+                    Capsule().stroke(selected ? p.primary.opacity(0.55) : p.glassBorder, lineWidth: 1)
+                )
+                .clipShape(Capsule())
+        }
     }
 }

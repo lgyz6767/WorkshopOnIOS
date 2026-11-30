@@ -106,6 +106,17 @@ public final class PublishedFileResolver: @unchecked Sendable {
         }
     }
 
+    /// Steam EPublishedFileLanguage：0=en, 6=schinese, 5=tchinese, 7=japanese
+    static func languageCode(_ tag: String) -> Int32? {
+        switch tag {
+        case "english": return 0
+        case "schinese": return 6
+        case "tchinese": return 5
+        case "japanese": return 7
+        default: return nil
+        }
+    }
+
     static func intValue(_ any: Any?) -> Int64 {
         switch any {
         case let value as NSNumber: return value.int64Value
@@ -183,7 +194,8 @@ extension PublishedFileResolver {
         page: UInt32 = 1,
         perPage: UInt32 = 30,
         searchText: String? = nil,
-        queryType: UInt32 = 1
+        queryType: UInt32 = 1,
+        days: UInt32 = 0
     ) async throws -> [PublishedFileDetails] {
         guard let url = URL(string: "https://api.steampowered.com/IPublishedFileService/QueryFiles/v1/") else {
             throw WorkshopError.download("QueryFiles 地址非法")
@@ -199,6 +211,9 @@ extension PublishedFileResolver {
         ]
         if let searchText, !searchText.isEmpty {
             fields.append(("search_text", searchText))
+        }
+        if days > 0 {
+            fields.append(("days", String(days)))
         }
         if let language, !language.isEmpty {
             fields.append(("language", language))
@@ -243,7 +258,8 @@ extension PublishedFileResolver {
         page: UInt32 = 1,
         perPage: UInt32 = 30,
         searchText: String? = nil,
-        queryType: UInt32 = 1
+        queryType: UInt32 = 1,
+        days: UInt32 = 0
     ) async throws -> [PublishedFileDetails] {
         var request = ProtoWriter()
         request.putUInt32(queryType, field: 1)
@@ -253,6 +269,12 @@ extension PublishedFileResolver {
         request.putUInt32(appId, field: 5)
         if let searchText, !searchText.isEmpty {
             request.putString(searchText, field: 11)
+        }
+        if days > 0 {
+            request.putUInt32(days, field: 14)
+        }
+        if let language, let code = Self.languageCode(language) {
+            request.putInt32(code, field: 33)
         }
         request.putBool(true, field: 37) // return_details
         request.putBool(true, field: 22) // return_short_description

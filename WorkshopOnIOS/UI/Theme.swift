@@ -99,23 +99,35 @@ struct PanelStyle: ViewModifier {
     let p: Palette
     var radius: CGFloat = Metric.large
     var padding: CGFloat = 16
+    /// 列表里成百上千个卡片用真模糊会拖垮渲染，轻量模式只铺半透明底色。
+    var simple = false
 
     func body(content: Content) -> some View {
         content
             .padding(padding)
-            .background(GlassBackdrop(cornerRadius: radius, tint: p.surface, tintAlpha: p.dark ? 0.16 : 0.10))
+            .background(panelBackground)
             .overlay(
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .stroke(p.glassBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .shadow(color: p.onSurface.opacity(p.dark ? 0.28 : 0.10), radius: 18, x: 0, y: 8)
+            .shadow(color: p.onSurface.opacity(p.dark ? 0.28 : 0.10), radius: simple ? 6 : 18, x: 0, y: simple ? 3 : 8)
+    }
+
+    @ViewBuilder
+    private var panelBackground: some View {
+        if simple {
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(p.surface.opacity(p.dark ? 0.14 : 0.42))
+        } else {
+            GlassBackdrop(cornerRadius: radius, tint: p.surface, tintAlpha: p.dark ? 0.16 : 0.10)
+        }
     }
 }
 
 extension View {
-    func panel(_ p: Palette, radius: CGFloat = Metric.large, padding: CGFloat = 16) -> some View {
-        modifier(PanelStyle(p: p, radius: radius, padding: padding))
+    func panel(_ p: Palette, radius: CGFloat = Metric.large, padding: CGFloat = 16, simple: Bool = false) -> some View {
+        modifier(PanelStyle(p: p, radius: radius, padding: padding, simple: simple))
     }
 
     func glassCapsule(_ p: Palette, height: CGFloat, horizontalPadding: CGFloat = 16) -> some View {

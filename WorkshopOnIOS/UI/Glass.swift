@@ -56,6 +56,10 @@ final class GlassBackdropView: UIView {
     private var tintAlpha: CGFloat
     private var realGlass: UIView?
     private var realGlassIdentifier: String
+    private var lastLayoutSize: CGSize = .zero
+    private var lastAppliedRadius: CGFloat = -1
+    private var lastTintAlpha: CGFloat = -1
+    private var lastTintColor: UIColor = .clear
 
     init(cornerRadius: CGFloat, tint: UIColor, tintAlpha: CGFloat) {
         glassCornerRadius = cornerRadius
@@ -84,6 +88,9 @@ final class GlassBackdropView: UIView {
     }
 
     func apply(tint color: UIColor, alpha: CGFloat) {
+        if alpha == lastTintAlpha, color == lastTintColor { return }
+        lastTintAlpha = alpha
+        lastTintColor = color
         glassTint = color
         tintAlpha = alpha
         tintLayer.backgroundColor = color.withAlphaComponent(alpha).cgColor
@@ -131,8 +138,15 @@ final class GlassBackdropView: UIView {
         layer.addSublayer(edge)
     }
 
+    private var engineApplied = false
+    private var appliedEngineState = false
+    /// 模式或首次装载需要重建玻璃层时才为 true。
+    var engineDirty: Bool { !engineApplied || appliedEngineState != GlassEngine.useLiquidAss }
+
     /// 按当前模式装载/卸载真玻璃层。
     func refreshEngine() {
+        engineApplied = true
+        appliedEngineState = GlassEngine.useLiquidAss
         if GlassEngine.useLiquidAss {
             // 直接拆掉磨砂层，而不是 isHidden：隐藏的 UIVisualEffectView 仍参与渲染，容易掉帧。
             blur.removeFromSuperview()
@@ -185,13 +199,21 @@ final class GlassBackdropView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        // 尺寸和圆角都没变就完全跳过：列表滚动时这里每帧都会被调用，
+        // 反复重建 UIBezierPath + CAShapeLayer 是卡顿的主要来源。
+        let radius = min(glassCornerRadius, min(bounds.width, bounds.height) / 2)
+        if bounds.size == lastLayoutSize, abs(radius - lastAppliedRadius) < 0.01 {
+            return
+        }
+        lastLayoutSize = bounds.size
+        lastAppliedRadius = radius
+
         realGlass?.frame = bounds
         blur.frame = bounds
         tintLayer.frame = bounds
         sheen.frame = bounds
         innerShadow.frame = bounds
 
-        let radius = min(glassCornerRadius, min(bounds.width, bounds.height) / 2)
         layer.cornerRadius = radius
         layer.cornerCurve = .continuous
         layer.masksToBounds = true
@@ -217,9 +239,9 @@ struct GlassBackdrop: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: GlassBackdropView, context: Context) {
-        uiView.cornerRadius = cornerRadius
+        if uiView.cornerRadius != cornerRadius { uiView.cornerRadius = cornerRadius }
         uiView.apply(tint: UIColor(tint), alpha: tintAlpha)
-        uiView.refreshEngine()
+        if uiView.engineDirty { uiView.refreshEngine() }
     }
 }
 
