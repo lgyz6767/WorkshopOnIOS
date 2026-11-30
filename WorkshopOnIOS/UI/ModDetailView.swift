@@ -93,6 +93,9 @@ struct ModDetailView: View {
                     .tint(p.primary)
                 HStack {
                     Text("\(ByteText.format(record.writtenBytes)) / \(ByteText.format(record.totalBytes))")
+                    if let speed = app.speedText(for: record.id) {
+                        Text(speed).foregroundColor(p.primary)
+                    }
                     Spacer()
                     Text("\(record.completedChunks)/\(record.totalChunks) 区块")
                 }

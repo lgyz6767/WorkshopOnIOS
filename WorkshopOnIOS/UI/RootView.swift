@@ -233,7 +233,7 @@ struct RootView: View {
     }
 
     private func tabButton(title: String, icon: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        LiquidPressButton(stretch: 0.14, action: action) {
             VStack(spacing: 3) {
                 Image(systemName: icon).font(.system(size: 15, weight: .semibold))
                 Text(title).font(.system(size: 11, weight: .medium))
@@ -246,6 +246,5 @@ struct RootView: View {
             )
             .clipShape(Capsule())
         }
-        .buttonStyle(PlainButtonStyle())
     }
 }

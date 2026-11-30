@@ -247,7 +247,7 @@ struct PrimaryButton: View {
     }
 
     var body: some View {
-        Button(action: action) {
+        LiquidPressButton(stretch: 0.12, action: action) {
             HStack(spacing: 8) {
                 if let icon {
                     Image(systemName: icon).font(.system(size: 15, weight: .semibold))
@@ -267,7 +267,6 @@ struct PrimaryButton: View {
             .overlay(Capsule().stroke(p.primary.opacity(0.55), lineWidth: 1))
             .clipShape(Capsule())
         }
-        .buttonStyle(PlainButtonStyle())
     }
 }
 
@@ -285,7 +284,7 @@ struct SecondaryButton: View {
     }
 
     var body: some View {
-        Button(action: action) {
+        LiquidPressButton(stretch: 0.12, action: action) {
             HStack(spacing: 8) {
                 if let icon {
                     Image(systemName: icon).font(.system(size: 15))
@@ -299,7 +298,6 @@ struct SecondaryButton: View {
             .overlay(Capsule().stroke(p.glassBorder, lineWidth: 1))
             .clipShape(Capsule())
         }
-        .buttonStyle(PlainButtonStyle())
     }
 }
 
@@ -311,7 +309,7 @@ struct GlassIconButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        LiquidPressButton(stretch: 0.26, action: action) {
             ZStack(alignment: .topTrailing) {
                 Image(systemName: icon)
                     .font(.system(size: 17, weight: .medium))
@@ -332,7 +330,63 @@ struct GlassIconButton: View {
                 }
             }
         }
-        .buttonStyle(PlainButtonStyle())
+    }
+}
+
+// MARK: - 按压形变
+
+/// 按住后可以拖动，胶囊/圆形会朝拖动方向拉长、垂直方向压扁，松手用弹簧回弹。
+/// 对应安卓原版 liquid glass 按钮的“果冻”手感。
+struct LiquidPressButton<Label: View>: View {
+    var stretch: CGFloat = 0.20
+    var limit: CGFloat = 110
+    var haptic = true
+    let action: () -> Void
+    @ViewBuilder var label: () -> Label
+
+    @State private var pressed = false
+    @State private var drag: CGSize = .zero
+
+    var body: some View {
+        let shape = deformation
+        label()
+            .scaleEffect(x: shape.x, y: shape.y, anchor: .center)
+            .offset(x: drag.width * 0.20, y: drag.height * 0.20)
+            .animation(.interactiveSpring(response: 0.16, dampingFraction: 0.72, blendDuration: 0), value: drag)
+            .animation(.interpolatingSpring(stiffness: 380, damping: 22), value: pressed)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        if !pressed {
+                            pressed = true
+                            if haptic {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            }
+                        }
+                        drag = value.translation
+                    }
+                    .onEnded { value in
+                        let moved = hypot(value.translation.width, value.translation.height)
+                        withAnimation(.interpolatingSpring(stiffness: 300, damping: 12)) {
+                            drag = .zero
+                            pressed = false
+                        }
+                        if moved < 12 {
+                            action()
+                        }
+                    }
+            )
+            .accessibilityAddTraits(.isButton)
+    }
+
+    private var deformation: (x: CGFloat, y: CGFloat) {
+        let dx = max(-1, min(1, drag.width / limit))
+        let dy = max(-1, min(1, drag.height / limit))
+        let base: CGFloat = pressed ? 0.94 : 1
+        let sx = base * (1 + stretch * abs(dx) - stretch * 0.45 * abs(dy))
+        let sy = base * (1 + stretch * abs(dy) - stretch * 0.45 * abs(dx))
+        return (max(0.72, sx), max(0.72, sy))
     }
 }
 

@@ -22,42 +22,73 @@ public actor WorkshopService {
     }
 
     public func sessionIfAvailable(account: StoredAccount?) async -> SteamCMSession {
+        let identity = account?.accountName ?? "anonymous"
+        // 关键：判定依据是“会话现在还能用吗”，而不是“以前登录过吗”。
+        // 旧逻辑只看 loggedInAccount，导致首次连上后 socket 被服务端断开也永远不再重连，
+        // 第二次进页面/搜索就只剩超时。
+        let alive = await session?.isLoggedOn ?? false
+        let identityMatches = loggedInAccount == identity
+
+        if alive && identityMatches, let session {
+            return session
+        }
+
         if session == nil {
             session = SteamCMSession(logger: { _ in })
         }
         guard let session else {
             return SteamCMSession(logger: { _ in })
         }
-        let identity = account?.accountName ?? "anonymous"
-        if loggedInAccount != identity, await session.session == nil {
-            do {
-                let servers = try await directory.loadCMServers()
-                if let account {
-                    _ = try await session.logon(servers, account: account.session)
-                } else {
-                    _ = try await session.logonAnonymous(servers)
-                }
-                loggedInAccount = identity
-                lastConnectionError = nil
-            } catch {
-                lastConnectionError = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+
+        await session.reset()
+        loggedInAccount = nil
+        do {
+            let servers = try await directory.loadCMServers()
+            if let account {
+                _ = try await session.logon(servers, account: account.session)
+            } else {
+                _ = try await session.logonAnonymous(servers)
             }
+            loggedInAccount = identity
+            lastConnectionError = nil
+        } catch {
+            lastConnectionError = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
         }
         return session
     }
 
-    public func details(appId: UInt32, publishedFileId: UInt64, account: StoredAccount?) async throws -> PublishedFileDetails {
-        let session = await sessionIfAvailable(account: account)
-        do {
-            let list = try await resolver.detailsViaCM(
-                session: session,
-                appId: appId,
-                publishedFileIds: [publishedFileId]
-            )
-            if let details = list.first { return details }
-        } catch {
-            // Fall through to the WebAPI.
+    /// 超时/断连类错误值得重建会话再试一次；业务错误（EResult）不该重试。
+    private static func isRetryable(_ error: Error) -> Bool {
+        switch error {
+        case SteamProtocolError.notConnected, SteamProtocolError.timeout, SteamProtocolError.transport:
+            return true
+        default:
+            return false
         }
+    }
+
+    public func details(appId: UInt32, publishedFileId: UInt64, account: StoredAccount?) async throws -> PublishedFileDetails {
+        var session = await sessionIfAvailable(account: account)
+        for attempt in 0..<2 {
+            do {
+                let list = try await resolver.detailsViaCM(
+                    session: session,
+                    appId: appId,
+                    publishedFileIds: [publishedFileId]
+                )
+                if let details = list.first { return details }
+                break
+            } catch {
+                if attempt == 0, Self.isRetryable(error) {
+                    await session.reset()
+                    loggedInAccount = nil
+                    session = await sessionIfAvailable(account: account)
+                    continue
+                }
+                break
+            }
+        }
+        // CM 不通时退到 WebAPI（需要 clean 网络才能连 api.steampowered.com）。
         return try await resolver.resolve(appId: appId, publishedFileId: publishedFileId)
     }
 
@@ -67,23 +98,55 @@ public actor WorkshopService {
         searchText: String?,
         account: StoredAccount?
     ) async throws -> [PublishedFileDetails] {
-        let session = await sessionIfAvailable(account: account)
+        var session = await sessionIfAvailable(account: account)
+        do {
+            return try await query(session, appId: appId, page: page, searchText: searchText)
+        } catch {
+            guard Self.isRetryable(error) else { throw error }
+            // 半开连接在第二次进入页面时最常见：重建会话后重试一次。
+            await session.reset()
+            loggedInAccount = nil
+            session = await sessionIfAvailable(account: account)
+            do {
+                return try await query(session, appId: appId, page: page, searchText: searchText)
+            } catch {
+                // CM 两次都不通时，用 WebAPI 兜底（HTTPS 走不同链路，常常还能通）。
+                if let list = try? await resolver.queryFilesViaWeb(
+                    appId: appId,
+                    page: page,
+                    perPage: 30,
+                    searchText: searchText,
+                    queryType: 1
+                ), !list.isEmpty {
+                    return list
+                }
+                if await session.session == nil {
+                    throw SteamProtocolError.transport(lastConnectionError
+                        ?? "无法连接 Steam CM 节点，当前网络可能被拦截，请开启加速器或代理后重试")
+                }
+                throw error
+            }
+        }
+    }
+
+    private func query(
+        _ session: SteamCMSession,
+        appId: UInt32,
+        page: UInt32,
+        searchText: String?
+    ) async throws -> [PublishedFileDetails] {
         if await session.session == nil {
             throw SteamProtocolError.transport(lastConnectionError
                 ?? "无法连接 Steam CM 节点，当前网络可能被拦截，请开启加速器或代理后重试")
         }
-        do {
-            return try await resolver.queryFilesViaCM(
-                session: session,
-                appId: appId,
-                page: page,
-                perPage: 30,
-                searchText: searchText,
-                queryType: 1
-            )
-        } catch {
-            throw error
-        }
+        return try await resolver.queryFilesViaCM(
+            session: session,
+            appId: appId,
+            page: page,
+            perPage: 30,
+            searchText: searchText,
+            queryType: 1
+        )
     }
 
     public func close() async {

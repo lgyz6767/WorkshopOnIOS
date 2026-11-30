@@ -40,6 +40,9 @@ public actor SteamCMSession {
 
     public private(set) var session: SessionContext?
 
+    /// 只有当 socket 与登录上下文同时存在时才认为会话可用。
+    /// 半开连接（服务端已断开但本地还没收到 close）也算不可用。
+
     public init(
         urlSession: URLSession = .shared,
         transportFactory: CmTransportFactory? = nil,
@@ -309,6 +312,24 @@ public actor SteamCMSession {
         return key
     }
 
+    /// 丢弃当前连接与登录状态，供上层在超时后重建。
+    public func reset() {
+        receiveTask?.cancel()
+        receiveTask = nil
+        heartbeatTask?.cancel()
+        heartbeatTask = nil
+        for (_, request) in pending {
+            request.watchdog.cancel()
+            request.continuation.resume(throwing: SteamProtocolError.transport("会话已重建"))
+        }
+        pending.removeAll()
+        failLogon(SteamProtocolError.transport("会话已重建"))
+        socket?.close()
+        socket = nil
+        session = nil
+        currentServer = nil
+    }
+
     // MARK: - Incoming packets
 
     private func handleIncoming(_ raw: Data) {
@@ -429,7 +450,7 @@ public actor SteamCMSession {
         handleTransportFailure(SteamProtocolError.transport("会话已关闭"))
     }
 
-    public var isLoggedOn: Bool { session != nil }
+    public var isLoggedOn: Bool { session != nil && socket != nil }
 }
 
 /// Races an operation against a timeout.

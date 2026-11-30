@@ -60,6 +60,7 @@ struct DownloadsView: View {
 }
 
 private struct DownloadTaskCard: View {
+    @EnvironmentObject var app: AppState
     let p: Palette
     let record: DownloadRecord
     let onOpen: () -> Void
@@ -91,6 +92,9 @@ private struct DownloadTaskCard: View {
                 ProgressView(value: record.fraction).tint(p.primary)
                 HStack {
                     Text("\(record.fractionText) · \(ByteText.format(record.writtenBytes))")
+                    if let speed = app.speedText(for: record.id) {
+                        Text(speed).foregroundColor(p.primary)
+                    }
                     Spacer()
                     Text("\(record.completedChunks)/\(record.totalChunks) 区块")
                 }

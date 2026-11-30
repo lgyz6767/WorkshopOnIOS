@@ -177,6 +177,65 @@ extension PublishedFileResolver {
 }
 
 extension PublishedFileResolver {
+    /// WebAPI 版本的工坊列表，用于 CM 不可用时兜底（与 CM 方法参数一一对应）。
+    public func queryFilesViaWeb(
+        appId: UInt32,
+        page: UInt32 = 1,
+        perPage: UInt32 = 30,
+        searchText: String? = nil,
+        queryType: UInt32 = 1
+    ) async throws -> [PublishedFileDetails] {
+        guard let url = URL(string: "https://api.steampowered.com/IPublishedFileService/QueryFiles/v1/") else {
+            throw WorkshopError.download("QueryFiles 地址非法")
+        }
+        var fields: [(String, String)] = [
+            ("query_type", String(queryType)),
+            ("page", String(page)),
+            ("numperpage", String(perPage)),
+            ("creator_appid", String(appId)),
+            ("appid", String(appId)),
+            ("return_details", "true"),
+            ("return_short_description", "true"),
+        ]
+        if let searchText, !searchText.isEmpty {
+            fields.append(("search_text", searchText))
+        }
+        if let language, !language.isEmpty {
+            fields.append(("language", language))
+        }
+
+        let data = try await http.postForm(url, fields: fields)
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let response = root["response"] as? [String: Any],
+              let rawList = response["publishedfiledetails"] as? [[String: Any]] else {
+            throw WorkshopError.download("工坊列表响应格式异常")
+        }
+        return rawList.map { item in
+            PublishedFileDetails(
+                publishedFileId: UInt64(PublishedFileResolver.intValue(item["publishedfileid"])),
+                appId: UInt32(PublishedFileResolver.intValue(item["consumer_app_id"])),
+                title: (item["title"] as? String) ?? "",
+                description: (item["short_description"] as? String) ?? (item["description"] as? String) ?? "",
+                previewUrl: (item["preview_url"] as? String) ?? "",
+                fileName: (item["filename"] as? String) ?? "",
+                fileURL: item["file_url"] as? String,
+                fileSize: Int64(PublishedFileResolver.intValue(item["file_size"])),
+                fileType: Int(PublishedFileResolver.intValue(item["file_type"])),
+                hcontentFile: UInt64(PublishedFileResolver.intValue(item["hcontent_file"])),
+                consumerAppId: UInt32(PublishedFileResolver.intValue(item["consumer_app_id"])),
+                creator: UInt64(PublishedFileResolver.intValue(item["creator"])),
+                timeCreated: Int64(PublishedFileResolver.intValue(item["time_created"])),
+                timeUpdated: Int64(PublishedFileResolver.intValue(item["time_updated"])),
+                subscriptions: Int(PublishedFileResolver.intValue(item["subscriptions"])),
+                lifetimeSubscriptions: Int(PublishedFileResolver.intValue(item["lifetime_subscriptions"])),
+                views: Int(PublishedFileResolver.intValue(item["views"])),
+                favorited: Int(PublishedFileResolver.intValue(item["favorited"]))
+            )
+        }
+    }
+}
+
+extension PublishedFileResolver {
     /// Browses a game's workshop through the CM (`PublishedFile.QueryFiles`).
     public func queryFilesViaCM(
         session: SteamCMSession,

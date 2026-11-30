@@ -10,10 +10,13 @@ public final class AppState: ObservableObject {
     }
     @Published public private(set) var account: StoredAccount?
     @Published public private(set) var lastError: String?
+    /// 实时下载速度（字节/秒），不持久化，翻页/重启后重新采样。
+    @Published public private(set) var speeds: [UUID: Int64] = [:]
 
     public let service = WorkshopService()
 
     private var running: [UUID: Task<Void, Never>] = [:]
+    private var speedSamples: [UUID: (bytes: Int64, at: Date)] = [:]
     private let downloadsURL = AppState.supportDirectory.appendingPathComponent("downloads.json")
     private static let settingsURL = AppState.supportDirectory.appendingPathComponent("settings.json")
     private static let gamesURL = AppState.supportDirectory.appendingPathComponent("games.json")
@@ -125,6 +128,8 @@ public final class AppState: ObservableObject {
     public func cancelDownload(_ record: DownloadRecord) {
         running[record.id]?.cancel()
         running[record.id] = nil
+        speedSamples[record.id] = nil
+        speeds[record.id] = nil
         update(record.id) { item in
             item.state = DownloadState.cancelled.rawValue
             item.updatedAt = Date()
@@ -196,6 +201,8 @@ public final class AppState: ObservableObject {
                 record.state = state.rawValue
                 if state == .completed {
                     record.fraction = 1
+                    speedSamples[id] = nil
+                    speeds[id] = nil
                 }
             case let .progress(progress):
                 record.fraction = Double(progress.fraction)
@@ -204,6 +211,7 @@ public final class AppState: ObservableObject {
                 record.writtenBytes = progress.writtenBytes
                 record.totalBytes = progress.totalBytes
                 record.state = DownloadState.downloading.rawValue
+                updateSpeed(id, bytes: progress.writtenBytes)
             case let .log(line):
                 record.errorMessage = nil
                 _ = line
@@ -214,8 +222,33 @@ public final class AppState: ObservableObject {
         }
     }
 
+    private func updateSpeed(_ id: UUID, bytes: Int64) {
+        let now = Date()
+        guard let last = speedSamples[id] else {
+            speedSamples[id] = (bytes, now)
+            return
+        }
+        let elapsed = now.timeIntervalSince(last.at)
+        guard elapsed >= 0.4 else { return }
+        let delta = Double(bytes - last.bytes)
+        speedSamples[id] = (bytes, now)
+        guard delta >= 0 else { return }
+        let instant = delta / elapsed
+        let previous = Double(speeds[id] ?? 0)
+        // 指数平滑，避免区块并发导致数字乱跳。
+        let smoothed = previous > 0 ? previous * 0.55 + instant * 0.45 : instant
+        speeds[id] = Int64(max(0, smoothed))
+    }
+
+    public func speedText(for id: UUID) -> String? {
+        guard let speed = speeds[id], speed > 0 else { return nil }
+        return ByteText.format(speed) + "/s"
+    }
+
     private func finish(_ id: UUID, error: String) {
         running[id] = nil
+        speedSamples[id] = nil
+        speeds[id] = nil
         update(id) { record in
             record.state = DownloadState.failed.rawValue
             record.errorMessage = error
