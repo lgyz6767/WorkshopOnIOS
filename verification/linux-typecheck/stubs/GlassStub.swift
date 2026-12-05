@@ -15,6 +15,7 @@ extension View {
 /// 仅用于 Linux 静态检查：真实实现由 Glass.swift 中的 dlsym 桥接。
 enum GlassEngine {
     static var useLiquidAss = false
+    static let injected = false
 }
 
 enum LiquidAssBridge {

@@ -53,6 +53,10 @@ struct RootView: View {
             }
         }
         .onAppear {
+            // 注入了 liquidass 的包默认按液态玻璃启动，不用用户再手动开开关。
+            if GlassEngine.injected && !app.settings.useLiquidAssGlass {
+                app.settings.useLiquidAssGlass = true
+            }
             GlassEngine.useLiquidAss = app.settings.useLiquidAssGlass
         }
         .onChange(of: app.settings.useLiquidAssGlass) { enabled in

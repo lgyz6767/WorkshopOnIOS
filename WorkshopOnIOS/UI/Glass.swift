@@ -5,6 +5,20 @@ import Darwin
 /// 全局玻璃模式。开启后优先使用 liquidass 注入进程导出的真玻璃，失败自动回退。
 enum GlassEngine {
     static var useLiquidAss = false
+
+    /// liquidass 是否已经注入到本进程。
+    ///
+    /// 注入方式是用 LC_LOAD_DYLIB 把 liquidass.dylib 塞进 IPA，它会在 app 启动时
+    /// 直接 hook UIKit 里的 UIVisualEffectView / CABackdropLayer。它没有对外 API
+    /// （开源旧版与 0.1.1 都没有 `LGLiquidGlassViewCreate`），所以判断依据换成它自己
+    /// 导出的常量符号，同时保留 API 探测给将来可能的新版本。
+    static let injected: Bool = {
+        guard let handle = dlopen(nil, RTLD_LAZY) else { return false }
+        if dlsym(handle, "LGBackboardSafeModeActive") != nil { return true }
+        if dlsym(handle, "LGLiquidGlassViewCreate") != nil { return true }
+        if NSClassFromString("LGSpecularHighlightView") != nil { return true }
+        return false
+    }()
 }
 
 /// liquidass 的对外入口 `LGLiquidGlassViewCreate`，运行时用 dlsym 解析。
@@ -147,6 +161,21 @@ final class GlassBackdropView: UIView {
     func refreshEngine() {
         engineApplied = true
         appliedEngineState = GlassEngine.useLiquidAss
+        // 注入模式下保留系统磨砂层：liquidass 靠 hook UIVisualEffectView 接管渲染，
+        // 把磨砂层拆掉等于把它的钩子目标拆掉，什么都看不到。
+        if GlassEngine.useLiquidAss && GlassEngine.injected {
+            if let view = realGlass {
+                view.removeFromSuperview()
+                realGlass = nil
+            }
+            if blur.superview == nil { addSubview(blur) }
+            if tintLayer.superlayer == nil { layer.addSublayer(tintLayer) }
+            if sheen.superlayer == nil { layer.addSublayer(sheen) }
+            if innerShadow.superlayer == nil { layer.addSublayer(innerShadow) }
+            if edge.superlayer == nil { layer.addSublayer(edge) }
+            setNeedsLayout()
+            return
+        }
         if GlassEngine.useLiquidAss {
             // 直接拆掉磨砂层，而不是 isHidden：隐藏的 UIVisualEffectView 仍参与渲染，容易掉帧。
             blur.removeFromSuperview()

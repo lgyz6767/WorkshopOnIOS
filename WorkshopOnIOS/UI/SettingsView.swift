@@ -90,7 +90,9 @@ struct SettingsView: View {
                     Text("liquidass 液态玻璃引擎")
                         .font(.system(size: 14, weight: .medium))
                         .foregroundColor(p.onSurface)
-                    Text("开启后底栏改用系统原生标签栏，由 liquidass 自动 hook 成液态玻璃")
+                    Text(GlassEngine.injected
+                         ? "已检测到 liquidass 注入：底栏改用系统原生标签栏，玻璃由插件直接 hook 渲染"
+                         : "开启后底栏改用系统原生标签栏；需要安装 liquidass 插件才会出现真玻璃")
                         .font(.system(size: 11))
                         .foregroundColor(p.onSurfaceVariant)
                         .fixedSize(horizontal: false, vertical: true)
