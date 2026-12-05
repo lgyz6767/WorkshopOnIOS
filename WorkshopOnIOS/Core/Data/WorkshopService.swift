@@ -187,6 +187,9 @@ public actor WorkshopService {
     /// 列表双通道并行：一路抓 steamcommunity.com 的工坊页（安卓原版做法，
     /// 排序/时间窗/搜索/分页全是网页参数），一路走 CM QueryFiles。
     /// 谁先拿到非空列表就用谁 —— 国内网页被墙时 CM 先回，网页能通时就是安卓同款结果。
+    ///
+    /// 注意：这里必须用**不抛错**的任务组。用 withThrowingTaskGroup 时任何一路超时
+    /// 都会把整个并发组取消掉，导致另一路明明能出数据也被丢弃（v1.10 的“请求超时”就是这么来的）。
     public func browsePage(
         appId: UInt32,
         page: UInt32,
@@ -196,9 +199,12 @@ public actor WorkshopService {
         days: Int?,
         language: String
     ) async -> BrowseResult {
-        var notes: [String] = []
-        let browser = CommunityWorkshopBrowser(http: http)
+        struct Channel: Sendable {
+            let result: BrowseResult?
+            let error: String?
+        }
 
+        let browser = CommunityWorkshopBrowser(http: http)
         let queryType: UInt32
         switch sortValue {
         case "trend": queryType = 3
@@ -206,56 +212,72 @@ public actor WorkshopService {
         default: queryType = 1
         }
         let isSearch = (searchText?.isEmpty == false)
+        let pageValue = page
 
-        do {
-            return try await withThrowingTaskGroup(of: BrowseResult?.self) { group in
-                group.addTask {
-                    let result = try await browser.browse(
-                        appId: appId,
-                        searchText: searchText ?? "",
-                        sort: sortValue,
-                        days: days,
-                        page: Int(page),
-                        language: language
+        return await withTaskGroup(of: Channel.self) { group in
+            group.addTask {
+                do {
+                    let result = try await withTimeout(seconds: 15, label: "社区工坊页面") {
+                        try await browser.browse(
+                            appId: appId,
+                            searchText: searchText ?? "",
+                            sort: sortValue,
+                            days: days,
+                            page: Int(pageValue),
+                            language: language
+                        )
+                    }
+                    guard !result.items.isEmpty else {
+                        return Channel(result: nil, error: "社区页面返回 0 条")
+                    }
+                    return Channel(
+                        result: BrowseResult(items: result.items, hasNext: result.hasNext, source: .community, note: nil),
+                        error: nil
                     )
-                    guard !result.items.isEmpty else { return nil }
-                    return BrowseResult(items: result.items, hasNext: result.hasNext, source: .community, note: nil)
+                } catch {
+                    return Channel(result: nil, error: "社区页面：\(Self.short(error))")
                 }
-                group.addTask {
-                    let items = try await self.browse(
-                        appId: appId,
-                        page: page,
-                        searchText: searchText,
-                        account: account,
-                        queryType: isSearch ? 12 : queryType,
-                        days: UInt32(max(0, days ?? 0))
-                    )
-                    guard !items.isEmpty else { return nil }
+            }
+
+            group.addTask {
+                do {
+                    let items = try await withTimeout(seconds: 30, label: "CM 列表") {
+                        try await self.browse(
+                            appId: appId,
+                            page: pageValue,
+                            searchText: searchText,
+                            account: account,
+                            queryType: isSearch ? 12 : queryType,
+                            days: UInt32(max(0, days ?? 0))
+                        )
+                    }
+                    guard !items.isEmpty else {
+                        return Channel(result: nil, error: "Steam CM 返回 0 条")
+                    }
                     var list = items
                     if sortValue == "lastupdated" { list.sort { $0.timeUpdated > $1.timeUpdated } }
-                    return BrowseResult(
-                        items: list,
-                        hasNext: Int(page) < 5,
-                        source: .cm,
-                        note: nil
+                    return Channel(
+                        result: BrowseResult(items: list, hasNext: Int(pageValue) < 5, source: .cm, note: nil),
+                        error: nil
                     )
+                } catch {
+                    return Channel(result: nil, error: "Steam CM：\(Self.short(error))")
                 }
-
-                while let result = try await group.next() {
-                    if let result {
-                        group.cancelAll()
-                        return result
-                    }
-                    notes.append("一路通道返回 0 条")
-                }
-                return BrowseResult(items: [], hasNext: false, source: .none, note: nil)
             }
-        } catch {
+
+            var notes: [String] = []
+            while let channel = await group.next() {
+                if let result = channel.result {
+                    group.cancelAll()
+                    return result
+                }
+                if let error = channel.error { notes.append(error) }
+            }
             return BrowseResult(
                 items: [],
                 hasNext: false,
                 source: .none,
-                note: "\(Self.short(error))"
+                note: notes.isEmpty ? "两条通道都没有返回数据" : notes.joined(separator: "；")
             )
         }
     }

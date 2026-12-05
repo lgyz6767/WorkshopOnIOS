@@ -102,6 +102,9 @@ public final class HTTPClient: @unchecked Sendable {
 public final class SteamDirectoryClient: @unchecked Sendable {
     private let http: HTTPClient
     private let apiBase = URL(string: "https://api.steampowered.com/")!
+    private let lock = NSLock()
+    private var cachedCMServers: [CmServer]?
+    private var cachedAt: Date = .distantPast
 
     public init(http: HTTPClient = HTTPClient()) {
         self.http = http
@@ -123,9 +126,19 @@ public final class SteamDirectoryClient: @unchecked Sendable {
             URLQueryItem(name: "maxcount", value: String(maxCount)),
         ]
         guard let url = components.url else { throw HTTPError.transport("非法目录地址") }
+
+        // 目录接口在国内容易被墙，而且每次进页面都等它 15 秒会让首屏一直转圈。
+        // 先在内存里缓存最近一次结果，并给网络请求一个 6 秒的硬上限，超时直接用内置节点池。
+        let (cached, cacheAge) = readServerCache()
+        if let cached, !cached.isEmpty, cacheAge < 600 {
+            return cached
+        }
+
         let payload: Data
         do {
-            payload = try await http.get(url)
+            payload = try await withTimeout(seconds: 6, label: "CM 节点目录") {
+                try await self.http.get(url)
+            }
         } catch {
             // api.steampowered.com is frequently unreachable from mainland
             // networks; fall back to the built-in edge pool instead of failing.
@@ -166,6 +179,7 @@ public final class SteamDirectoryClient: @unchecked Sendable {
                 if !appended { break }
                 index += 1
             }
+            if !result.isEmpty { storeServerCache(result) }
             return result
         } catch {
             throw HTTPError.decoding(error.localizedDescription)
@@ -194,6 +208,19 @@ public final class SteamDirectoryClient: @unchecked Sendable {
             "cmp1-lax1.steamserver.net:27018",
         ]
         return seeds.map { CmServer(endpoint: $0, type: "websockets", dc: "") }
+    }
+
+    private func readServerCache() -> ([CmServer]?, TimeInterval) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (cachedCMServers, Date().timeIntervalSince(cachedAt))
+    }
+
+    private func storeServerCache(_ servers: [CmServer]) {
+        lock.lock()
+        cachedCMServers = servers
+        cachedAt = Date()
+        lock.unlock()
     }
 
     public func loadContentServers(cellId: UInt32 = 0, maxCount: UInt32 = 20) async throws -> [CdnServer] {
