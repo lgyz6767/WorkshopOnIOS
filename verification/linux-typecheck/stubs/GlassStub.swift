@@ -10,3 +10,13 @@ struct GlassBackdrop: View {
 extension View {
     func glassBackground(cornerRadius: CGFloat = 18, tint: Color = .white, tintAlpha: CGFloat = 0.22) -> some View { self }
 }
+
+
+/// 仅用于 Linux 静态检查：真实实现由 Glass.swift 中的 dlsym 桥接。
+enum GlassEngine {
+    static var useLiquidAss = false
+}
+
+enum LiquidAssBridge {
+    static var isAvailable: Bool { false }
+}

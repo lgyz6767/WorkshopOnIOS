@@ -10,7 +10,7 @@
 ## 功能
 
 1. **游戏库**：手动添加 AppID，内置 10 个常见创意工坊游戏（杀戮尖塔、环世界、GMod、天际线、饥荒联机、壁纸引擎、僵尸毁灭工程、潜渊症、L4D2、泰拉瑞亚）。
-2. **浏览工坊**：按热度 / 最近更新 / 订阅数排序，支持关键词搜索、分页加载、下拉刷新，直接显示缩略图与文件大小。
+2. **浏览工坊**：与 Android 原版一致的排序方式（热门 / 最新发布 / 最近更新 / 订阅最多）与热门时间窗（今日 / 本周 / 30 天 / 3 个月 / 6 个月 / 1 年 / 全部时间），支持关键词搜索、滚动自动加载更多，直接显示缩略图与文件大小。
 3. **模组详情**：标题、作者、简介、订阅/收藏/浏览量、最后更新时间，一键下载并原地显示进度。
 4. **下载引擎**：
    - 匿名 Steam CM 登录 → `PublishedFile.GetDetails` 取 `hcontent_file` / `file_url`
@@ -71,7 +71,10 @@ xcodegen generate
 ## 实现说明（与 Android 版的差异）
 
 - **协议层**：Android 版用 OkHttp WebSocket；iOS 版用 `URLSessionWebSocketTask`，封装为 `CmTransport` 协议，便于替换与测试。封包格式保持 4 字节小端 emsg + 4 字节头长 + protobuf 头/体。
-- **工坊列表**：Android 版走 WebAPI；iOS 版优先走 CM 服务方法 `PublishedFile.QueryFiles#1`，`GetDetails#1` 获取详情，避免额外 HTTP 依赖，也更抗网络限制。
+- **工坊列表（双通道竞速）**：Android 版抓 `steamcommunity.com/workshop/browse/` 的 HTML / SSR JSON；iOS 版把这套参数与两级解析原样移植（`CommunityWorkshopBrowser`），同时并行跑 CM 的 `PublishedFile.QueryFiles#1`，**谁先返回非空列表就用谁**。
+  - 国内网络下社区页常被墙，CM 通道先回；能访问社区页时得到的就是 Android 同款结果。
+  - 竞速用**不抛错**的任务组：任一路超时只会记下自己的错误，不会取消另一路（这是 v1.10 踩过的坑）。
+  - `query_type` 实测：0/1/3/6/9/10/11/12/13 有数据，2/4/5/7/8 在匿名态稳定返回 0 条，所以排序映射为 热门→3、最新发布→1、最近更新→1（取回后按 `time_updated` 本地倒序）、订阅最多→13。
 - **图片**：直接用 `AsyncImage` 拉 `cdn.cloudflare.steamstatic.com` 的 header/preview。
 - **解压**：`VZa` 用内置 LZMA SDK，`VSZa` 用 zstd 1.4.x 源码（关闭汇编以兼容 arm64），zip 走自带的小型 ZipArchive。
 - **校验**：沿用 Valve 变体 Adler32（初值 0，与 zlib 默认 1 不同），这是能吃下真实清单的关键细节。
@@ -121,6 +124,21 @@ SwiftUI 界面层在无 Xcode 的 Linux 环境无法编译验证，若首次编�
 产物在 `build/WorkshopOnIOS.ipa`，未签名；装了 `ldid` 会自动伪签名，可直接丢给 TrollStore / AppSync / Filza 安装。
 
 也可以把它推到任意 GitHub 仓库，用自带的工作流 `.github/workflows/build-ipa.yml`（macos-14 runner）自动产出 artifact。
+
+## 更新记录
+
+- **v1.11**：列表双通道竞速改为不抛错任务组（修掉「一路超时把另一路一起取消」）；每路独立硬超时；CM 节点列表内存缓存 + 6s 上限，首屏不再长转圈。
+- **v1.10**：移植 Android 的 `steamcommunity.com/workshop/browse/` 通道（SSR JSON + 旧版 DOM 两级解析）；加载卡显示已等秒数。
+- **v1.9**：修正 `query_type` 映射（3/1/1/13）与空结果自动回退；搜索防抖即时生效；列表上限 90 条；液态模式下降载面板；下载卡显示当前步骤。
+- **v1.7**：会话重连（`isLoggedOn` 改判 socket 是否存活）、实时下载速度、按压弹簧形变。
+- **v1.4–v1.6**：修横向溢出、透出连接错误、liquidass 可选玻璃开关、液态模式移除内置磨砂层。
+
+## 许可证
+
+本项目基于 [Apache License 2.0](LICENSE) 开源，与上游 Android 版保持一致。
+
+- 上游项目：[Apricityx/WorkshopAndroidDownloader](https://github.com/Apricityx/WorkshopAndroidDownloader)（Apache-2.0），协议常量、排序语义与界面设计基线均来自该项目。
+- 玻璃观感参考 [winaviation-tweaks/liquidass](https://github.com/winaviation-tweaks/liquidass)（CC BY-NC 4.0）。该 tweak 是注入 SpringBoard 的系统插件，本仓库**不包含**其任何代码或二进制，仅在运行时通过 `dlsym` 尝试调用其导出符号，取不到即回退到公开 API 实现。
 
 ## 限制
 

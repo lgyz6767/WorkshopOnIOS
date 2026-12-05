@@ -1,0 +1,14 @@
+WorkshopOnIOS
+Copyright 2026 lgyz6767
+
+本项目的 Steam 协议常量、工坊排序语义与界面设计基线来自：
+  WorkshopAndroidDownloader — Copyright Apricityx — Apache License 2.0
+  https://github.com/Apricityx/WorkshopAndroidDownloader
+
+本项目包含以下第三方源码（随仓库分发，遵循各自许可证）：
+  - zstd（BSD-3-Clause / GPL-2.0 双许可，此处按 BSD-3-Clause 使用）
+  - LZMA SDK（public domain）
+  - zlib（zlib License，链接系统库）
+
+玻璃观感参考了 winaviation-tweaks/liquidass（CC BY-NC 4.0），
+本仓库不包含其任何代码或二进制，仅在运行时通过 dlsym 探测其导出符号。

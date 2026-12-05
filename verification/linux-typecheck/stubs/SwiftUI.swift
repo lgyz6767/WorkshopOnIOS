@@ -553,7 +553,15 @@ public struct Animation {
     public static let easeOut = Animation()
     public static let easeInOut = Animation()
     public static let linear = Animation()
+    public static let spring = Animation()
     public static func easeOut(duration: Double) -> Animation { Animation() }
+    public static func easeInOut(duration: Double) -> Animation { Animation() }
+    public static func linear(duration: Double) -> Animation { Animation() }
+    public static func interpolatingSpring(stiffness: Double, damping: Double) -> Animation { Animation() }
+    public static func interpolatingSpring(mass: Double, stiffness: Double, damping: Double, initialVelocity: Double = 0) -> Animation { Animation() }
+    public static func interactiveSpring(response: Double, dampingFraction: Double, blendDuration: Double = 0) -> Animation { Animation() }
+    public static func spring(response: Double, dampingFraction: Double, blendDuration: Double = 0) -> Animation { Animation() }
+    public func speed(_ s: Double) -> Animation { self }
 }
 
 public func withAnimation<Result>(_ animation: Animation? = nil, _ body: () throws -> Result) rethrows -> Result { try body() }
@@ -885,4 +893,41 @@ public struct ToolbarItem<Content: View>: View {
     public typealias Body = Never
     public var body: Never { fatalError() }
     public init(placement: ToolbarItemPlacement, @ViewBuilder content: () -> Content) {}
+}
+
+
+// MARK: - 手势（静态检查用最小桩）
+
+public struct DragGesture: Equatable {
+    public struct Value: Equatable {
+        public var translation: CGSize
+        public var startLocation: CGPoint
+        public var location: CGPoint
+    }
+    public var minimumDistance: CGFloat
+    public init(minimumDistance: CGFloat = 10) { self.minimumDistance = minimumDistance }
+}
+
+public extension DragGesture {
+    func onChanged(_ action: @escaping (Value) -> Void) -> DragGesture { self }
+    func onEnded(_ action: @escaping (Value) -> Void) -> DragGesture { self }
+}
+
+public struct GestureMask {
+    public static let all = GestureMask()
+}
+
+public struct AccessibilityTraits: OptionSet {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+    public static let isButton = AccessibilityTraits(rawValue: 1)
+}
+
+public extension View {
+    func gesture<T>(_ g: T, including mask: GestureMask = .all) -> Self { self }
+    func simultaneousGesture<T>(_ g: T, including mask: GestureMask = .all) -> Self { self }
+    func scaleEffect(x: CGFloat = 1, y: CGFloat = 1, anchor: UnitPoint = .center) -> Self { self }
+    func scaleEffect(_ s: CGSize, anchor: UnitPoint = .center) -> Self { self }
+    func accessibilityAddTraits(_ t: AccessibilityTraits) -> Self { self }
+    func animation<V: Equatable>(_ a: Animation?, value: V) -> Self { self }
 }

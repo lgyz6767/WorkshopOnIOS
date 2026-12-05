@@ -1,0 +1,16 @@
+# Xcode
+DerivedData/
+build/
+*.xcarchive
+*.ipa
+*.dSYM
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+
+# SwiftPM / 验证产物
+.build/
+.installed-plugins/
+
+# 系统
+.DS_Store

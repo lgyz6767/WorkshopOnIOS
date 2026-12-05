@@ -140,3 +140,24 @@ public class UIApplication {
 public enum UIUserInterfaceStyle { case unspecified, light, dark }
 
 public struct UIApplicationObject2 {}
+
+
+public final class UIScreen {
+    public static let main = UIScreen()
+    public var bounds: CGRect = CGRect(x: 0, y: 0, width: 390, height: 844)
+}
+
+
+public struct UIImpactFeedbackStyle {
+    public static let light = UIImpactFeedbackStyle()
+    public static let medium = UIImpactFeedbackStyle()
+    public static let heavy = UIImpactFeedbackStyle()
+    public static let soft = UIImpactFeedbackStyle()
+    public static let rigid = UIImpactFeedbackStyle()
+}
+
+public final class UIImpactFeedbackGenerator {
+    public init(style: UIImpactFeedbackStyle) {}
+    public func prepare() {}
+    public func impactOccurred() {}
+}

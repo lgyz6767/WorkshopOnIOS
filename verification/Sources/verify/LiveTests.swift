@@ -146,6 +146,63 @@ enum LiveTests {
         await session.close()
     }
 
+    /// 逐个试探 query_type 与 days，确认排序与搜索的真实取值。
+    static func sortProbe() async throws {
+        let appId = UInt32(ProcessInfo.processInfo.environment["WOAD_APP"] ?? "646570") ?? 646570
+        let directory = SteamDirectoryClient()
+        let servers = try await directory.loadCMServers()
+        let session = SteamCMSession(
+            transportFactory: bridgeFactory(),
+            logger: { print("  [cm] \($0)") }
+        )
+        _ = try await session.logonAnonymous(servers)
+        let resolver = PublishedFileResolver()
+        var combos: [(UInt32, UInt32, String)] = []
+        for type in UInt32(0)...13 {
+            combos.append((type, 0, "type\(type)"))
+        }
+        for days in [UInt32(1), 7, 30, 365] {
+            combos.append((0, days, "type0 days\(days)"))
+            combos.append((1, days, "type1 days\(days)"))
+            combos.append((12, days, "type12 days\(days)"))
+        }
+        for (type, days, label) in combos {
+            do {
+                let items = try await resolver.queryFilesViaCM(
+                    session: session, appId: appId, page: 1, perPage: 10,
+                    searchText: nil, queryType: type, days: days
+                )
+                let head = items.first?.title ?? "<none>"
+                print("\(label) -> \(items.count) 条, 首条: \(head)")
+            } catch {
+                print("\(label) -> 失败 \(error.localizedDescription)")
+            }
+        }
+        for text in ["car", "gun"] {
+            do {
+                let items = try await resolver.queryFilesViaCM(
+                    session: session, appId: appId, page: 1, perPage: 10,
+                    searchText: text, queryType: 12, days: 0
+                )
+                print("search=\(text) type=12 -> \(items.count) 条: \(items.prefix(3).map(\.title))")
+            } catch {
+                print("search=\(text) -> 失败 \(error.localizedDescription)")
+            }
+        }
+        await session.close()
+    }
+
+    /// 用本地 HTML 文件验证工坊页面解析（SSR + 旧版 DOM 两条路）。
+    static func ssrParse() throws {
+        let path = ProcessInfo.processInfo.environment["WOAD_HTML"] ?? "/tmp/page.html"
+        let html = try String(contentsOfFile: path, encoding: .utf8)
+        let page = try CommunityWorkshopBrowser.parse(html: html, appId: 4000, page: 1)
+        print("解析到 \(page.items.count) 条，hasNext=\(page.hasNext)，currentPage=\(page.page)")
+        for item in page.items.prefix(5) {
+            print("  \(item.publishedFileId)  \(item.title)  size=\(item.fileSize)  img=\(item.previewUrl.prefix(50))")
+        }
+    }
+
     private static func bridgeFactory() -> CmTransportFactory? {
         ProcessInfo.processInfo.environment["WOAD_BRIDGE"].map { _ in
             PlainTCPTransport.bridgeFactory()
