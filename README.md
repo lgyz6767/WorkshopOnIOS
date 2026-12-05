@@ -1,5 +1,8 @@
 # 工坊下载 WorkshopOnIOS
 
+[![build-ipa-15](https://github.com/lgyz6767/WorkshopOnIOS/actions/workflows/build-ipa-15.yml/badge.svg)](https://github.com/lgyz6767/WorkshopOnIOS/actions/workflows/build-ipa-15.yml)
+[![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
 [WorkshopOnAndroidDownloader](https://github.com/Apricityx/WorkshopAndroidDownloader) 的原生 iOS 移植版本。
 用 Swift 重写了 Android 端的 Steam 协议层、下载引擎与 Jetpack Compose 界面，不依赖 Android 运行环境，也不使用 WebView 套壳。
 

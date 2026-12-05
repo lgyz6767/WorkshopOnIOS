@@ -1,9 +1,9 @@
 name: build-ipa
 
+# 旧版 Mac 分组（macos-14）编译极慢且常被取消，仅供手动排查使用。
+# 日常出包请用 build-ipa-15.yml。
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
 
 jobs:
   build:
