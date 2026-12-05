@@ -48,7 +48,7 @@ public actor SteamCMSession {
         transportFactory: CmTransportFactory? = nil,
         machineId: Data = SteamMachineID.defaultValue(),
         machineName: String = SteamDefaults.machineName,
-        connectionTimeout: TimeInterval = 10,
+        connectionTimeout: TimeInterval = 8,
         logonTimeout: TimeInterval = 15,
         stagger: TimeInterval = 0.25,
         logger: @escaping LogHandler = { _ in }
@@ -71,7 +71,7 @@ public actor SteamCMSession {
         guard !servers.isEmpty else {
             throw SteamProtocolError.transport("没有可用的 Steam CM 服务器")
         }
-        let candidates = Array(servers.prefix(10))
+        let candidates = Array(servers.prefix(4))
         let selected = try await raceConnections(candidates)
         socket = selected.transport
         currentServer = selected.server

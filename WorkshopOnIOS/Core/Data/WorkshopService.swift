@@ -167,6 +167,105 @@ public actor WorkshopService {
         )
     }
 
+    // MARK: - 列表（网页优先，CM 兜底）
+
+    /// 列表来源，用来在界面上一句话交代「数据是从哪条路来的」。
+    public enum BrowseSource: String, Sendable {
+        case community = "社区页面"
+        case cm = "Steam CM"
+        case webApi = "WebAPI"
+        case none = "无"
+    }
+
+    public struct BrowseResult: Sendable {
+        public let items: [PublishedFileDetails]
+        public let hasNext: Bool
+        public let source: BrowseSource
+        public let note: String?
+    }
+
+    /// 列表双通道并行：一路抓 steamcommunity.com 的工坊页（安卓原版做法，
+    /// 排序/时间窗/搜索/分页全是网页参数），一路走 CM QueryFiles。
+    /// 谁先拿到非空列表就用谁 —— 国内网页被墙时 CM 先回，网页能通时就是安卓同款结果。
+    public func browsePage(
+        appId: UInt32,
+        page: UInt32,
+        searchText: String?,
+        account: StoredAccount?,
+        sortValue: String,
+        days: Int?,
+        language: String
+    ) async -> BrowseResult {
+        var notes: [String] = []
+        let browser = CommunityWorkshopBrowser(http: http)
+
+        let queryType: UInt32
+        switch sortValue {
+        case "trend": queryType = 3
+        case "totaluniquesubscribers": queryType = 13
+        default: queryType = 1
+        }
+        let isSearch = (searchText?.isEmpty == false)
+
+        do {
+            return try await withThrowingTaskGroup(of: BrowseResult?.self) { group in
+                group.addTask {
+                    let result = try await browser.browse(
+                        appId: appId,
+                        searchText: searchText ?? "",
+                        sort: sortValue,
+                        days: days,
+                        page: Int(page),
+                        language: language
+                    )
+                    guard !result.items.isEmpty else { return nil }
+                    return BrowseResult(items: result.items, hasNext: result.hasNext, source: .community, note: nil)
+                }
+                group.addTask {
+                    let items = try await self.browse(
+                        appId: appId,
+                        page: page,
+                        searchText: searchText,
+                        account: account,
+                        queryType: isSearch ? 12 : queryType,
+                        days: UInt32(max(0, days ?? 0))
+                    )
+                    guard !items.isEmpty else { return nil }
+                    var list = items
+                    if sortValue == "lastupdated" { list.sort { $0.timeUpdated > $1.timeUpdated } }
+                    return BrowseResult(
+                        items: list,
+                        hasNext: Int(page) < 5,
+                        source: .cm,
+                        note: nil
+                    )
+                }
+
+                while let result = try await group.next() {
+                    if let result {
+                        group.cancelAll()
+                        return result
+                    }
+                    notes.append("一路通道返回 0 条")
+                }
+                return BrowseResult(items: [], hasNext: false, source: .none, note: nil)
+            }
+        } catch {
+            return BrowseResult(
+                items: [],
+                hasNext: false,
+                source: .none,
+                note: "\(Self.short(error))"
+            )
+        }
+    }
+
+    private static func short(_ error: Error) -> String {
+        if let error = error as? SteamProtocolError { return error.errorDescription ?? "\(error)" }
+        if let error = error as? WorkshopError { return error.errorDescription ?? "\(error)" }
+        return error.localizedDescription
+    }
+
     public func close() async {
         if let session {
             await session.close()

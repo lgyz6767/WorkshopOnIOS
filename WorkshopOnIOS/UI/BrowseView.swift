@@ -17,6 +17,8 @@ struct BrowseView: View {
     @State private var reloadToken = 0
     @State private var searchDebounce: DispatchWorkItem?
     @State private var listCap = 90
+    @State private var hasNextPage = true
+    @State private var waited = 0
     @State private var sort: BrowseSort = .trend
     @State private var range: BrowseRange = .week
 
@@ -207,7 +209,7 @@ struct BrowseView: View {
     private var loadingCard: some View {
         HStack(spacing: 12) {
             ProgressView()
-            Text("正在加载创意工坊列表…")
+            Text(waited > 3 ? "正在加载创意工坊列表…已等 \(waited) 秒" : "正在加载创意工坊列表…")
                 .font(.system(size: 14))
                 .foregroundColor(p.onSurfaceVariant)
         }
@@ -235,18 +237,7 @@ struct BrowseView: View {
     }
 
     private var hasMore: Bool {
-        items.count >= Int(page) * 30 && items.count < listCap
-    }
-
-    /// 有搜索词时必须用 TextSearch 类型，否则 Steam 会忽略 search_text，
-    /// 这就是之前“搜索是摆设、列表不变”的原因。
-    private var effectiveQueryType: UInt32 {
-        if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return 12 }
-        return sort.queryType
-    }
-
-    private var effectiveDays: UInt32 {
-        query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && sort.supportsRange ? range.days : 0
+        hasNextPage && items.count < listCap
     }
 
     // MARK: - 网络
@@ -267,50 +258,60 @@ struct BrowseView: View {
         errorText = nil
         infoText = nil
         items = []
-        do {
-            var result = try await app.service.browse(
-                appId: game.appId,
-                page: 1,
-                searchText: query.isEmpty ? nil : query,
-                account: app.account,
-                queryType: effectiveQueryType,
-                days: effectiveDays
-            )
-            guard token == reloadToken else { return }
-            if sort == .lastupdated {
-                result.sort { $0.timeUpdated > $1.timeUpdated }
+        waited = 0
+        let ticker = Task { @MainActor in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                if Task.isCancelled { break }
+                waited += 1
             }
-            items = result
-            page = 1
-            if result.isEmpty {
-                infoText = "这次查询没有返回条目（排序或范围可能被 Steam 限制），已自动换一种排序再试。"
-            }
-        } catch {
-            guard token == reloadToken else { return }
-            errorText = describe(error)
         }
-        if token == reloadToken { loading = false }
+        defer {
+            ticker.cancel()
+            waited = 0
+            if token == reloadToken { loading = false }
+        }
+        let result = await app.service.browsePage(
+            appId: game.appId,
+            page: 1,
+            searchText: query.isEmpty ? nil : query,
+            account: app.account,
+            sortValue: sort.browseSortValue,
+            days: sort.supportsRange && query.isEmpty ? range.daysValue : nil,
+            language: app.settings.language
+        )
+        guard token == reloadToken else { return }
+        items = result.items
+        hasNextPage = result.hasNext
+        page = 1
+        if result.items.isEmpty {
+            infoText = result.note.map { "列表没取到：\($0)" }
+        } else if let note = result.note {
+            infoText = "已用 Steam CM 兜底（\(note)）"
+        }
     }
 
     private func loadMore() async {
-        guard !loading else { return }
+        guard !loading, hasNextPage else { return }
         loading = true
         let next = page + 1
-        do {
-            let result = try await app.service.browse(
-                appId: game.appId,
-                page: next,
-                searchText: query.isEmpty ? nil : query,
-                account: app.account,
-                queryType: effectiveQueryType,
-                days: effectiveDays
-            )
-            items.append(contentsOf: result)
-            page = next
-        } catch {
-            errorText = describe(error)
+        defer { loading = false }
+        let result = await app.service.browsePage(
+            appId: game.appId,
+            page: next,
+            searchText: query.isEmpty ? nil : query,
+            account: app.account,
+            sortValue: sort.browseSortValue,
+            days: sort.supportsRange && query.isEmpty ? range.daysValue : nil,
+            language: app.settings.language
+        )
+        guard !result.items.isEmpty else {
+            hasNextPage = false
+            return
         }
-        loading = false
+        items.append(contentsOf: result.items)
+        hasNextPage = result.hasNext
+        page = next
     }
 
     private func download(_ item: PublishedFileDetails) {
@@ -450,12 +451,13 @@ enum BrowseSort: String, CaseIterable {
         }
     }
 
-    var queryType: UInt32 {
+    /// 与安卓 WorkshopBrowseSortOption 完全一致的 browsesort / actualsort 取值。
+    var browseSortValue: String {
         switch self {
-        case .trend: return 3
-        case .mostrecent: return 1
-        case .lastupdated: return 1   // CM 没有 lastupdated，取发布时间后按 time_updated 本地倒序
-        case .subscriptions: return 13
+        case .trend: return "trend"
+        case .mostrecent: return "mostrecent"
+        case .lastupdated: return "lastupdated"
+        case .subscriptions: return "totaluniquesubscribers"
         }
     }
 
@@ -483,7 +485,7 @@ enum BrowseRange: String, CaseIterable {
         }
     }
 
-    var days: UInt32 {
+    var daysValue: Int {
         switch self {
         case .today: return 1
         case .week: return 7
@@ -491,7 +493,7 @@ enum BrowseRange: String, CaseIterable {
         case .quarter: return 90
         case .halfYear: return 180
         case .year: return 365
-        case .all: return 0
+        case .all: return -1
         }
     }
 }

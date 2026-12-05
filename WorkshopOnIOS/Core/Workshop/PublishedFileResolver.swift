@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 public final class PublishedFileResolver: @unchecked Sendable {
     public static let communityFileType: Int = 0
@@ -305,5 +308,228 @@ extension PublishedFileResolver {
                 favorited: Int(item.uint32(37))
             )
         }
+    }
+}
+
+// MARK: - 社区工坊页面（与安卓原版 WorkshopBrowseRepository 同一套做法）
+
+/// 安卓原版的列表页根本不走 Steam CM 的 `QueryFiles`：
+/// 它直接抓 `steamcommunity.com/workshop/browse/` 的 HTML / SSR JSON，
+/// 排序（browsesort + actualsort）、时间窗（days）、搜索（searchtext）、分页（p）
+/// 全是网页参数。这里按同一套参数复刻，作为列表的首选通道；
+/// CM `QueryFiles` 留作兜底（网页被墙时仍能出数据）。
+public struct CommunityBrowsePage: Sendable {
+    public let items: [PublishedFileDetails]
+    public let page: Int
+    public let hasNext: Bool
+}
+
+public final class CommunityWorkshopBrowser: @unchecked Sendable {
+    private let http: HTTPClient
+
+    public init(http: HTTPClient = HTTPClient()) {
+        self.http = http
+    }
+
+    public func browse(
+        appId: UInt32,
+        searchText: String,
+        sort: String,
+        days: Int?,
+        page: Int,
+        language: String
+    ) async throws -> CommunityBrowsePage {
+        var components = URLComponents(string: "https://steamcommunity.com/workshop/browse/")!
+        var query: [URLQueryItem] = [
+            URLQueryItem(name: "appid", value: String(appId)),
+            URLQueryItem(name: "searchtext", value: searchText),
+            URLQueryItem(name: "childpublishedfileid", value: "0"),
+            URLQueryItem(name: "l", value: language),
+            URLQueryItem(name: "browsesort", value: sort),
+            URLQueryItem(name: "section", value: "readytouseitems"),
+            URLQueryItem(name: "actualsort", value: sort),
+            URLQueryItem(name: "p", value: String(page)),
+            URLQueryItem(name: "numperpage", value: "30"),
+        ]
+        if let days {
+            query.append(URLQueryItem(name: "days", value: String(days)))
+        }
+        components.queryItems = query
+        guard let url = components.url else {
+            throw WorkshopError.download("工坊页面地址非法")
+        }
+
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 12
+        request.httpMethod = "GET"
+        request.setValue(
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 15_8 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.6 Mobile/15E148 Safari/604.1",
+            forHTTPHeaderField: "User-Agent"
+        )
+        request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
+        request.setValue("zh-CN,zh;q=0.9,en;q=0.8", forHTTPHeaderField: "Accept-Language")
+
+        let (data, response) = try await http.data(for: request)
+        guard response.statusCode == 200 else {
+            throw WorkshopError.download("工坊页面返回 HTTP \(response.statusCode)")
+        }
+        let html = String(data: data, encoding: .utf8) ?? ""
+        guard !html.isEmpty else {
+            throw WorkshopError.download("工坊页面内容为空")
+        }
+        return try Self.parse(html: html, appId: appId, page: page)
+    }
+
+    // MARK: 解析
+
+    public static func parse(html: String, appId: UInt32, page: Int) throws -> CommunityBrowsePage {
+        if let ssr = parseSSR(html: html, appId: appId, page: page), !ssr.items.isEmpty {
+            return ssr
+        }
+        let legacy = parseLegacy(html: html, appId: appId, page: page)
+        if !legacy.items.isEmpty { return legacy }
+        return legacy
+    }
+
+    /// 新版页面把列表放在 <script id="valve-ssr-data"> 里的 renderContext.queryData。
+    private static func parseSSR(html: String, appId: UInt32, page: Int) -> CommunityBrowsePage? {
+        guard let script = firstMatch(#"<script[^>]*id="valve-ssr-data"[^>]*>(.*?)</script>"#, in: html),
+              let scriptData = script.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: scriptData) as? [String: Any],
+              let renderContext = root["renderContext"] as? [String: Any],
+              let queryDataString = renderContext["queryData"] as? String,
+              let queryDataBytes = queryDataString.data(using: .utf8),
+              let queryData = try? JSONSerialization.jsonObject(with: queryDataBytes) as? [String: Any],
+              let queries = queryData["queries"] as? [[String: Any]]
+        else { return nil }
+
+        var creators: [String: String] = [:]
+        var browse: [String: Any]?
+        for entry in queries {
+            let key = entry["queryKey"] as? [Any]
+            let name = key?.first as? String
+            let state = entry["state"] as? [String: Any]
+            let data = state?["data"] as? [String: Any]
+            if name == "PlayerLinkDetails", let steamId = key?.dropFirst().first as? String {
+                let publicData = (data?["public_data"] as? [String: Any])
+                if let persona = publicData?["persona_name"] as? String, !persona.isEmpty {
+                    creators[steamId] = persona
+                }
+            }
+            if let data, data["current_page"] != nil, data["total_pages"] != nil, data["results"] is [[String: Any]] {
+                browse = data
+            }
+        }
+        guard let browse, let results = browse["results"] as? [[String: Any]] else { return nil }
+
+        let currentPage = Int(browse["current_page"] as? String ?? "") ?? page
+        let totalPages = Int(browse["total_pages"] as? String ?? "") ?? currentPage
+        let items: [PublishedFileDetails] = results.compactMap { raw in
+            guard let id = UInt64(stringOf(raw["publishedfileid"]) ?? ""),
+                  let consumerApp = UInt32(stringOf(raw["consumer_appid"]) ?? "")
+            else { return nil }
+            return PublishedFileDetails(
+                publishedFileId: id,
+                appId: consumerApp,
+                title: stringOf(raw["title"]) ?? "",
+                description: stringOf(raw["short_description"]) ?? "",
+                previewUrl: stringOf(raw["preview_url"]) ?? "",
+                fileName: "",
+                fileURL: nil,
+                fileSize: Int64(stringOf(raw["file_size"]) ?? "") ?? 0,
+                fileType: 0,
+                hcontentFile: 0,
+                consumerAppId: consumerApp,
+                creator: UInt64(stringOf(raw["creator"]) ?? "") ?? 0,
+                timeCreated: Int64(stringOf(raw["time_created"]) ?? "") ?? 0,
+                timeUpdated: Int64(stringOf(raw["time_updated"]) ?? "") ?? 0,
+                subscriptions: 0,
+                lifetimeSubscriptions: 0,
+                views: 0,
+                favorited: 0
+            )
+        }
+        return CommunityBrowsePage(items: items, page: currentPage, hasNext: currentPage < totalPages)
+    }
+
+    /// 老版 HTML 兜底：workshopItem 块 + 分页按钮。
+    private static func parseLegacy(html: String, appId: UInt32, page: Int) -> CommunityBrowsePage {
+        let blocks = allMatches(
+            #"<div\b[^>]*class="workshopItem"[^>]*>(.*?)<div class="workshopItemAuthorName ellipsis">"#,
+            in: html
+        )
+        var items: [PublishedFileDetails] = []
+        for block in blocks {
+            guard let header = firstMatch(
+                #"<a\b[^>]*href="[^"]*?id=(\d+)[^"]*"[^>]*class="ugc"[^>]*>"#,
+                in: block
+            ), let id = UInt64(header) else { continue }
+            let preview = firstMatch(#"class="workshopItemPreviewImage[^"]*"\s+src="([^"]+)""#, in: block) ?? ""
+            let title = decode(firstMatch(#"class="workshopItemTitle ellipsis">(.*?)</div>"#, in: block) ?? "")
+            items.append(PublishedFileDetails(
+                publishedFileId: id,
+                appId: appId,
+                title: title,
+                description: "",
+                previewUrl: preview,
+                fileName: "",
+                fileURL: nil,
+                fileSize: 0,
+                fileType: 0,
+                hcontentFile: 0,
+                consumerAppId: appId,
+                creator: 0,
+                timeCreated: 0,
+                timeUpdated: 0,
+                subscriptions: 0,
+                lifetimeSubscriptions: 0,
+                views: 0,
+                favorited: 0
+            ))
+        }
+        let hasNext = html.contains("&p=\(page + 1)") && html.contains("class='pagebtn'")
+        return CommunityBrowsePage(items: items, page: page, hasNext: hasNext)
+    }
+
+    // MARK: 正则小工具
+
+    private static func firstMatch(_ pattern: String, in text: String) -> String? {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators, .caseInsensitive]) else {
+            return nil
+        }
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        guard let match = regex.firstMatch(in: text, options: [], range: range) else { return nil }
+        let index = match.numberOfRanges > 1 ? 1 : 0
+        guard let r = Range(match.range(at: index), in: text) else { return nil }
+        return String(text[r])
+    }
+
+    private static func allMatches(_ pattern: String, in text: String) -> [String] {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators, .caseInsensitive]) else {
+            return []
+        }
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        return regex.matches(in: text, options: [], range: range).compactMap { match in
+            let index = match.numberOfRanges > 1 ? 1 : 0
+            guard let r = Range(match.range(at: index), in: text) else { return nil }
+            return String(text[r])
+        }
+    }
+
+    private static func stringOf(_ any: Any?) -> String? {
+        if let s = any as? String { return s }
+        if let n = any as? NSNumber { return n.stringValue }
+        return nil
+    }
+
+    private static func decode(_ html: String) -> String {
+        html
+            .replacingOccurrences(of: "&amp;", with: "&")
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&#39;", with: "'")
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
